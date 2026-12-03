@@ -105,6 +105,7 @@ const fetch = PCancelable.fn(
       const res = await req
 
       let pdfMeta
+      let asDocument = false
       const html = await (async () => {
         const contentType = getContentType(res.headers)
 
@@ -137,6 +138,7 @@ const fetch = PCancelable.fn(
                 })
                 pdfMeta = { ...pdfMeta, image }
               }
+              asDocument = true
               return converted
             }
             debug('mutool:empty', { url: res.url })
@@ -155,7 +157,10 @@ const fetch = PCancelable.fn(
           await writeFile(file.path, res.body)
           try {
             const converted = await convertOffice(officeFormat, file.path, convertOpts())
-            if (converted) return converted
+            if (converted) {
+              asDocument = true
+              return converted
+            }
             debug('pandoc:empty', { url: res.url, format: officeFormat })
           } catch (error) {
             debug('pandoc:error', {
@@ -176,6 +181,7 @@ const fetch = PCancelable.fn(
         headers: res.headers,
         html,
         pdfMeta,
+        converted: asDocument,
         mode: 'fetch',
         url: res.url,
         statusCode: res.statusCode,
@@ -446,10 +452,11 @@ const getContent = PCancelable.fn(
     onCancel(() => promise.cancel())
 
     return promise.then(content => {
-      const { pdfMeta, ...rest } = content
+      const { pdfMeta, converted, ...rest } = content
       const $ = addHtml({
         ...rest,
         pdfMeta,
+        converted,
         ...(isFetchMode ? puppeteerOpts : undefined),
         rewriteUrls,
         rewriteHtml

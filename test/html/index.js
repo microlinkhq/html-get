@@ -1,5 +1,7 @@
 'use strict'
 
+const fs = require('fs')
+const path = require('path')
 const cheerio = require('cheerio')
 const test = require('ava').default
 
@@ -54,6 +56,110 @@ test('add json markup', t => {
   })
 
   t.snapshot(prettyHtml(output))
+})
+
+const textBodyOf = ({ body, contentType }) => {
+  const $ = cheerio.load(
+    html({ url: 'https://example.com/', html: body, headers: { 'content-type': contentType } })
+  )
+  const pre = $('body > pre')
+  return { text: pre.text(), elementsInText: $('body > pre *').length, pre: pre.length }
+}
+
+const mimePackage = path.dirname(
+  require.resolve('mime/package.json', {
+    paths: [path.dirname(require.resolve('@metascraper/helpers'))]
+  })
+)
+
+const mediaTypesIn = file =>
+  [...fs.readFileSync(path.join(mimePackage, file), 'utf8').matchAll(/'([^']+)':/g)]
+    .map(match => match[1])
+    .filter(type => type.includes('/'))
+
+const jsonMediaTypes = [
+  ...['dist/types/standard.js', 'dist/types/other.js']
+    .flatMap(mediaTypesIn)
+    .filter(type => type.endsWith('/json') || type.endsWith('+json')),
+  'application/problem+json',
+  'application/vnd.api+json',
+  'application/ld+json; charset=utf-8'
+]
+
+for (const contentType of ['text/plain; charset=utf-8', 'text/csv', ...jsonMediaTypes]) {
+  test(`keep a ${contentType} body as text`, t => {
+    const body = 'pong\nsecond line'
+    t.like(textBodyOf({ body, contentType }), { text: body, pre: 1 })
+  })
+
+  test(`markup in a ${contentType} body stays text`, t => {
+    const body =
+      '<!DOCTYPE html><html><head><title>forged</title></head><body>a < b &amp; c</pre><script>alert(1)</script></body></html>'
+    t.deepEqual(textBodyOf({ body, contentType }), { text: body, elementsInText: 0, pre: 1 })
+  })
+}
+
+test('a leading newline in a text body is kept', t => {
+  const body = '\n\npong'
+  t.deepEqual(textBodyOf({ body, contentType: 'text/plain' }), {
+    text: body,
+    elementsInText: 0,
+    pre: 1
+  })
+})
+
+test('a prerendered text response stays the browser document', t => {
+  const document =
+    '<!DOCTYPE html><html><head><title>plain</title></head><body><pre>pong</pre></body></html>'
+  for (const contentType of ['text/plain', 'application/json']) {
+    const $ = cheerio.load(
+      html({
+        url: 'https://example.com/file.txt',
+        html: document,
+        headers: { 'content-type': contentType },
+        mode: 'prerender'
+      })
+    )
+    t.is($('title').text(), 'plain')
+    t.is($('body > pre').text(), 'pong')
+  }
+})
+
+test('converted office html stays a document', t => {
+  const document =
+    '<!DOCTYPE html><html><head><title>office</title></head><body><p>hi</p></body></html>'
+  for (const contentType of ['text/rtf', 'text/plain']) {
+    const $ = cheerio.load(
+      html({
+        url: 'https://example.com/file.rtf',
+        html: document,
+        headers: { 'content-type': contentType },
+        converted: true
+      })
+    )
+    t.is($('title').text(), 'office')
+    t.is($('p').text(), 'hi')
+  }
+})
+
+test('an unconverted text/rtf body stays text', t => {
+  const body =
+    '<!DOCTYPE html><html><head><title>forged</title></head><body><script>alert(1)</script></body></html>'
+  t.deepEqual(textBodyOf({ body, contentType: 'text/rtf' }), {
+    text: body,
+    elementsInText: 0,
+    pre: 1
+  })
+})
+
+test('a missing text body stays empty', t => {
+  for (const body of [undefined, null]) {
+    t.deepEqual(textBodyOf({ body, contentType: 'text/plain' }), {
+      text: '',
+      elementsInText: 0,
+      pre: 1
+    })
+  }
 })
 
 test('add image markup', t => {

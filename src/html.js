@@ -11,7 +11,7 @@ const cheerio = require('cheerio')
 const { URL } = require('url')
 const path = require('path')
 
-const { isMime, isUrl, mimeExtension, parseUrl } = require('@metascraper/helpers')
+const { isMime, isUrl, parseUrl } = require('@metascraper/helpers')
 
 const { getContentType, getCharset } = require('./util')
 
@@ -70,6 +70,20 @@ const addHead = ({ $, url, headers, pdfMeta = {} }) => {
   tags.forEach(tag => head.append(tag))
 }
 
+const escapeText = text =>
+  String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+
+const isText = contentType =>
+  typeof contentType === 'string' &&
+  (contentType.endsWith('/json') ||
+    contentType.endsWith('+json') ||
+    (contentType.startsWith('text/') && contentType !== 'text/html'))
+
+const isDocument = ({ html, headers, mode, converted }) =>
+  isHTML(html) && (mode === 'prerender' || converted || !isText(getContentType(headers)))
+
 const addBody = ({ url, headers, html }) => {
   const contentType = getContentType(headers)
   let element = ''
@@ -80,8 +94,10 @@ const addBody = ({ url, headers, html }) => {
     element = `<video><source src="${url}" type="${contentType}"></source></video>`
   } else if (isMime(contentType, 'audio')) {
     element = `<audio><source src="${url}" type="${contentType}"></source></audio>`
-  } else if (mimeExtension(contentType) === 'json') {
-    element = `<pre>${html}</pre>`
+  } else if (isText(contentType)) {
+    const text = escapeText(html)
+    const preserved = text.startsWith('\n') ? `<!-- -->${text}` : text
+    element = `<pre>${preserved}</pre>`
   }
 
   return `<!DOCTYPE html><html><head></head><body>${element}</body></html>`
@@ -191,6 +207,8 @@ module.exports = ({
   html,
   url,
   headers = {},
+  mode,
+  converted,
   pdfMeta,
   styles,
   hide,
@@ -200,7 +218,9 @@ module.exports = ({
   scripts,
   modules
 }) => {
-  const content = addDocType(isHTML(html) ? html : addBody({ url, headers, html }))
+  const content = addDocType(
+    isDocument({ html, headers, mode, converted }) ? html : addBody({ url, headers, html })
+  )
 
   const $ = cheerio.load(content)
 
