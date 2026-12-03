@@ -81,7 +81,8 @@ const isText = contentType =>
     contentType.endsWith('+json') ||
     (contentType.startsWith('text/') && contentType !== 'text/html'))
 
-const isDocument = ({ html, headers }) => !isText(getContentType(headers)) && isHTML(html)
+const isDocument = ({ html, headers, mode }) =>
+  isHTML(html) && (mode === 'prerender' || !isText(getContentType(headers)))
 
 const addBody = ({ url, headers, html }) => {
   const contentType = getContentType(headers)
@@ -94,7 +95,9 @@ const addBody = ({ url, headers, html }) => {
   } else if (isMime(contentType, 'audio')) {
     element = `<audio><source src="${url}" type="${contentType}"></source></audio>`
   } else if (isText(contentType)) {
-    element = `<pre>${escapeText(html)}</pre>`
+    const text = escapeText(html)
+    const preserved = text.startsWith('\n') ? `<!-- -->${text}` : text
+    element = `<pre>${preserved}</pre>`
   }
 
   return `<!DOCTYPE html><html><head></head><body>${element}</body></html>`
@@ -204,6 +207,7 @@ module.exports = ({
   html,
   url,
   headers = {},
+  mode,
   pdfMeta,
   styles,
   hide,
@@ -213,7 +217,9 @@ module.exports = ({
   scripts,
   modules
 }) => {
-  const content = addDocType(isDocument({ html, headers }) ? html : addBody({ url, headers, html }))
+  const content = addDocType(
+    isDocument({ html, headers, mode }) ? html : addBody({ url, headers, html })
+  )
 
   const $ = cheerio.load(content)
 

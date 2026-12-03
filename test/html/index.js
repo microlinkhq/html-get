@@ -99,6 +99,32 @@ for (const contentType of ['text/plain; charset=utf-8', 'text/csv', ...jsonMedia
   })
 }
 
+test('a leading newline in a text body is kept', t => {
+  const body = '\n\npong'
+  t.deepEqual(textBodyOf({ body, contentType: 'text/plain' }), {
+    text: body,
+    elementsInText: 0,
+    pre: 1
+  })
+})
+
+test('a prerendered text response stays the browser document', t => {
+  const document =
+    '<!DOCTYPE html><html><head><title>plain</title></head><body><pre>pong</pre></body></html>'
+  for (const contentType of ['text/plain', 'application/json']) {
+    const $ = cheerio.load(
+      html({
+        url: 'https://example.com/file.txt',
+        html: document,
+        headers: { 'content-type': contentType },
+        mode: 'prerender'
+      })
+    )
+    t.is($('title').text(), 'plain')
+    t.is($('body > pre').text(), 'pong')
+  }
+})
+
 test('a missing text body stays empty', t => {
   for (const body of [undefined, null]) {
     t.deepEqual(textBodyOf({ body, contentType: 'text/plain' }), {
