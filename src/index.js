@@ -43,6 +43,24 @@ const inheritRequestFragment = (options, response) => {
   if (!options.url.href.includes('#')) options.url.hash = new URL(response.url).hash
 }
 
+const recordBody = req => {
+  let chunks = []
+  req.on('response', res => {
+    chunks = []
+    res.on('data', chunk => chunks.push(chunk))
+  })
+  return () => Buffer.concat(chunks)
+}
+
+const readStalledHtml = async (error, readBody, toEncode) => {
+  if (!(error instanceof got.TimeoutError) || !error.response) return
+  const { headers } = error.response
+  if (getContentType(headers) !== 'text/html') return
+  const body = readBody()
+  if (body.length === 0) return
+  return toEncode(body, headers['content-type'])
+}
+
 const fetch = PCancelable.fn(
   async (
     url,
@@ -100,6 +118,7 @@ const fetch = PCancelable.fn(
 
     const redirects = []
     req.on('redirect', res => redirects.push({ statusCode: res.statusCode, url: res.url }))
+    const readBody = recordBody(req)
 
     try {
       const res = await req
@@ -193,6 +212,11 @@ const fetch = PCancelable.fn(
         url: error.response ? error.response.url : url,
         headers: error.response ? error.response.headers : {},
         statusCode: error.response ? error.response.statusCode : undefined
+      }
+      const stalledHtml = await readStalledHtml(error, readBody, toEncode)
+      if (stalledHtml) {
+        debug('fetch:partial', { url, bytes: Buffer.byteLength(stalledHtml), reflect })
+        return { ...answer, html: stalledHtml, partial: true, mode: 'fetch', redirects }
       }
       return reflect
         ? { isRejected: true, error, ...answer }
