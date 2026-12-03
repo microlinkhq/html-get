@@ -11,7 +11,7 @@ const cheerio = require('cheerio')
 const { URL } = require('url')
 const path = require('path')
 
-const { isMime, isUrl, mimeExtension, parseUrl } = require('@metascraper/helpers')
+const { isMime, isUrl, parseUrl } = require('@metascraper/helpers')
 
 const { getContentType, getCharset } = require('./util')
 
@@ -70,13 +70,16 @@ const addHead = ({ $, url, headers, pdfMeta = {} }) => {
   tags.forEach(tag => head.append(tag))
 }
 
-const HTML_TEXT_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
-
-const escapeText = text => String(text ?? '').replace(/[&<>]/g, char => HTML_TEXT_ESCAPES[char])
+const escapeText = text =>
+  String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
 
 const isText = contentType =>
-  mimeExtension(contentType) === 'json' ||
-  (String(contentType).startsWith('text/') && contentType !== 'text/html')
+  typeof contentType === 'string' &&
+  (contentType.endsWith('/json') ||
+    contentType.endsWith('+json') ||
+    (contentType.startsWith('text/') && contentType !== 'text/html'))
 
 const isDocument = ({ html, headers }) => !isText(getContentType(headers)) && isHTML(html)
 
