@@ -70,6 +70,16 @@ const addHead = ({ $, url, headers, pdfMeta = {} }) => {
   tags.forEach(tag => head.append(tag))
 }
 
+const HTML_TEXT_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
+
+const escapeText = text => String(text ?? '').replace(/[&<>]/g, char => HTML_TEXT_ESCAPES[char])
+
+const isText = contentType =>
+  mimeExtension(contentType) === 'json' ||
+  (String(contentType).startsWith('text/') && contentType !== 'text/html')
+
+const isDocument = ({ html, headers }) => !isText(getContentType(headers)) && isHTML(html)
+
 const addBody = ({ url, headers, html }) => {
   const contentType = getContentType(headers)
   let element = ''
@@ -80,8 +90,8 @@ const addBody = ({ url, headers, html }) => {
     element = `<video><source src="${url}" type="${contentType}"></source></video>`
   } else if (isMime(contentType, 'audio')) {
     element = `<audio><source src="${url}" type="${contentType}"></source></audio>`
-  } else if (mimeExtension(contentType) === 'json') {
-    element = `<pre>${html}</pre>`
+  } else if (isText(contentType)) {
+    element = `<pre>${escapeText(html)}</pre>`
   }
 
   return `<!DOCTYPE html><html><head></head><body>${element}</body></html>`
@@ -200,7 +210,7 @@ module.exports = ({
   scripts,
   modules
 }) => {
-  const content = addDocType(isHTML(html) ? html : addBody({ url, headers, html }))
+  const content = addDocType(isDocument({ html, headers }) ? html : addBody({ url, headers, html }))
 
   const $ = cheerio.load(content)
 

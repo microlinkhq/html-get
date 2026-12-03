@@ -56,6 +56,26 @@ test('add json markup', t => {
   t.snapshot(prettyHtml(output))
 })
 
+const textBodyOf = ({ body, contentType }) => {
+  const $ = cheerio.load(
+    html({ url: 'https://example.com/', html: body, headers: { 'content-type': contentType } })
+  )
+  return { text: $('body > pre').text(), elementsInText: $('body > pre *').length }
+}
+
+for (const contentType of ['text/plain; charset=utf-8', 'text/csv', 'application/json']) {
+  test(`keep a ${contentType} body as text`, t => {
+    const body = 'pong\nsecond line'
+    t.like(textBodyOf({ body, contentType }), { text: body })
+  })
+
+  test(`markup in a ${contentType} body stays text`, t => {
+    const body =
+      '<!DOCTYPE html><html><head><title>forged</title></head><body>a < b & c</pre><script>alert(1)</script></body></html>'
+    t.deepEqual(textBodyOf({ body, contentType }), { text: body, elementsInText: 0 })
+  })
+}
+
 test('add image markup', t => {
   const output = html({
     url: 'https://media.giphy.com/media/LqTSLCsIIkCTvQ8X9g/giphy.gif',
