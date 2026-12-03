@@ -125,6 +125,33 @@ test('a prerendered text response stays the browser document', t => {
   }
 })
 
+test('converted office html stays a document', t => {
+  const document =
+    '<!DOCTYPE html><html><head><title>office</title></head><body><p>hi</p></body></html>'
+  for (const contentType of ['text/rtf', 'text/plain']) {
+    const $ = cheerio.load(
+      html({
+        url: 'https://example.com/file.rtf',
+        html: document,
+        headers: { 'content-type': contentType },
+        converted: true
+      })
+    )
+    t.is($('title').text(), 'office')
+    t.is($('p').text(), 'hi')
+  }
+})
+
+test('an unconverted text/rtf body stays text', t => {
+  const body =
+    '<!DOCTYPE html><html><head><title>forged</title></head><body><script>alert(1)</script></body></html>'
+  t.deepEqual(textBodyOf({ body, contentType: 'text/rtf' }), {
+    text: body,
+    elementsInText: 0,
+    pre: 1
+  })
+})
+
 test('a missing text body stays empty', t => {
   for (const body of [undefined, null]) {
     t.deepEqual(textBodyOf({ body, contentType: 'text/plain' }), {

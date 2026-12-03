@@ -81,8 +81,8 @@ const isText = contentType =>
     contentType.endsWith('+json') ||
     (contentType.startsWith('text/') && contentType !== 'text/html'))
 
-const isDocument = ({ html, headers, mode }) =>
-  isHTML(html) && (mode === 'prerender' || !isText(getContentType(headers)))
+const isDocument = ({ html, headers, mode, converted }) =>
+  isHTML(html) && (mode === 'prerender' || converted || !isText(getContentType(headers)))
 
 const addBody = ({ url, headers, html }) => {
   const contentType = getContentType(headers)
@@ -208,6 +208,7 @@ module.exports = ({
   url,
   headers = {},
   mode,
+  converted,
   pdfMeta,
   styles,
   hide,
@@ -218,7 +219,7 @@ module.exports = ({
   modules
 }) => {
   const content = addDocType(
-    isDocument({ html, headers, mode }) ? html : addBody({ url, headers, html })
+    isDocument({ html, headers, mode, converted }) ? html : addBody({ url, headers, html })
   )
 
   const $ = cheerio.load(content)
