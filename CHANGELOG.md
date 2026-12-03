@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.28.1 (2026-12-03)
+
+
+### Bug Fixes
+
+* **html:** keep a text or json body as escaped text ([#321](https://github.com/microlinkhq/html-get/issues/321)) ([09fe5de](https://github.com/microlinkhq/html-get/commit/09fe5deba3756ae1d5f186d053219688a2c4c1b4))
+
 ## 2.28.0 (2026-11-26)
 
 
