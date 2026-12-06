@@ -210,3 +210,42 @@ test('fetch keeps the html of a stalled http error when got does not throw on it
   t.true(partial)
   t.true(html.includes('The head arrived before the stall'))
 })
+
+test('fetch keeps the html read before the connection drops', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.write(HEAD, () => setTimeout(() => res.socket.destroy(), 50))
+  })
+
+  const { html, statusCode, partial } = await fetchWithRetries(url, 0)
+
+  t.is(statusCode, 200)
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+})
+
+test('fetch drops the html of a complete response that fails for another reason', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(HEAD)
+  })
+
+  const result = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: {
+      timeout: FETCH_TIMEOUT,
+      retry: { limit: 0 },
+      hooks: {
+        afterResponse: [
+          () => {
+            throw new Error('rejected by a hook')
+          }
+        ]
+      }
+    }
+  })
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})

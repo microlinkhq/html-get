@@ -62,8 +62,10 @@ const recordHtmlBody = req => {
   return () => Buffer.concat(chunks)
 }
 
-const readStalledHtml = (error, readHtmlBody, toEncode) => {
-  if (!(error instanceof got.TimeoutError) || !error.response) return
+const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
+
+const readCutHtml = (error, readHtmlBody, toEncode) => {
+  if (!isBodyCut(error) || !error.response) return
   return toEncode(readHtmlBody(), error.response.headers['content-type'])
 }
 
@@ -219,10 +221,10 @@ const fetch = PCancelable.fn(
         headers: error.response ? error.response.headers : {},
         statusCode: error.response ? error.response.statusCode : undefined
       }
-      const stalledHtml = await readStalledHtml(error, readHtmlBody, toEncode)
-      if (stalledHtml) {
-        debug('fetch:partial', { url, bytes: Buffer.byteLength(stalledHtml), reflect })
-        return { ...answer, html: stalledHtml, partial: true, mode: 'fetch', redirects }
+      const cutHtml = await readCutHtml(error, readHtmlBody, toEncode)
+      if (cutHtml) {
+        debug('fetch:partial', { url, bytes: Buffer.byteLength(cutHtml), reflect })
+        return { ...answer, html: cutHtml, partial: true, mode: 'fetch', redirects }
       }
       return reflect
         ? { isRejected: true, error, ...answer }

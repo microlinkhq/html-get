@@ -16,7 +16,7 @@ declare namespace htmlGet {
     statusCode: number | undefined
     /** Redirect history */
     redirects: Array<{ statusCode: number; url: string }>
-    /** Set when the fetch timed out while reading the body: `html` is what arrived before it stalled */
+    /** Set when the body stopped arriving (a timeout or a dropped connection): `html` is what arrived before it */
     partial?: true
     /** Statistics about the request */
     stats: {
