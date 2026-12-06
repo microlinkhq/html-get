@@ -38,6 +38,7 @@ for (const [label, mark] of [
     t.is(getContentType(contentType(`${mark}application/pdf`)), 'application/pdf')
     t.is(getContentType(contentType(`${mark}${mark}text/plain; charset=utf-8`)), 'text/plain')
     t.is(getCharset(contentType(`${mark}text/plain; charset=UTF-8`)), 'utf-8')
+    t.is(getContentType(contentType(` \t${mark} ${mark}application/pdf`)), 'application/pdf')
   })
 }
 

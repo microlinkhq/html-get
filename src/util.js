@@ -21,7 +21,7 @@ const BYTE_ORDER_MARKS = [
   '\u00ff\u00fe'
 ]
 
-const LEADING_BYTE_ORDER_MARKS = new RegExp(`^(?:${BYTE_ORDER_MARKS.join('|')})+`)
+const LEADING_BYTE_ORDER_MARKS = new RegExp(`^(?:[\\t ]|${BYTE_ORDER_MARKS.join('|')})+`)
 
 const parseContentType = contentType => {
   if (typeof contentType !== 'string') return UNKNOWN_CONTENT_TYPE
