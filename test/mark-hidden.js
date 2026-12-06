@@ -263,6 +263,19 @@ test('a visibility hidden host with visible shadow content is walked into', asyn
   t.is($('#veil > span[hidden]').text(), 'Veiled text')
 })
 
+test('a visibility hidden wrapper around visible shadow content is walked into', async t => {
+  const $ = await prerender(
+    t,
+    `${ARTICLE}<div id="cover" style="visibility:hidden">Cover text<x-veil></x-veil></div>`,
+    SHADOW_CARD
+  )
+  t.false(isHidden($, '#cover'))
+  t.false(isHidden($, 'x-veil'))
+  t.false(isHidden($, 'x-veil .shown'))
+  t.is($('#cover > span[hidden]').text(), 'Cover text')
+  t.is($('x-veil > span[hidden]').text(), 'Veiled text')
+})
+
 test('fetch mode returns the html as served', async t => {
   const url = await serve(
     t,
@@ -342,6 +355,16 @@ test('text slotted from an unflattened visibility hidden host is not wrapped', a
     t,
     toDocument(`${ARTICLE}<div id="host" style="visibility:hidden">Slotted text</div><script>
 document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p style="visibility:visible"><slot></slot></p>'
+</script>`)
+  )
+  t.is(await markHidden(page), 0)
+})
+
+test('a visibility hidden host with a visible slotted child is not marked', async t => {
+  const page = await withPage(
+    t,
+    toDocument(`${ARTICLE}<div id="host" style="visibility:hidden"><b style="visibility:visible">Slotted</b></div><script>
+document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>'
 </script>`)
   )
   t.is(await markHidden(page), 0)

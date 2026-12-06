@@ -36,10 +36,18 @@ const markHiddenInPage = options => {
     }
   }
 
+  const descendantsOf = element =>
+    element.shadowRoot
+      ? [...element.shadowRoot.querySelectorAll('*'), ...element.querySelectorAll('*')]
+      : element.querySelectorAll('*')
+
   const hasVisibleDescendant = element => {
     if (knownToHaveVisibleDescendant.has(element)) return true
-    for (const descendant of (element.shadowRoot ?? element).querySelectorAll('*')) {
-      if (descendant.checkVisibility(options)) {
+    for (const descendant of descendantsOf(element)) {
+      const shown =
+        descendant.checkVisibility(options) ||
+        (descendant.shadowRoot !== null && hasVisibleDescendant(descendant))
+      if (shown) {
         rememberAncestors(descendant)
         return true
       }
