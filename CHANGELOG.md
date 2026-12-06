@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 2.29.0 (2026-12-06)
+
+
+### Features
+
+* **prerender:** mark browser-hidden elements with the hidden attribute ([#324](https://github.com/microlinkhq/html-get/issues/324)) ([7e62b0a](https://github.com/microlinkhq/html-get/commit/7e62b0a38ce6769ac9a564b0217b80f8443148e6)), closes [microlinkhq/browserless#1069](https://github.com/microlinkhq/browserless/issues/1069)
+
 ### 2.28.2 (2026-12-06)
 
 
