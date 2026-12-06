@@ -53,8 +53,10 @@ const resolvesWithHtml = res =>
 
 const recordHtmlBody = req => {
   let chunks = []
-  req.on('response', res => {
+  req.on('request', () => {
     chunks = []
+  })
+  req.on('response', res => {
     if (resolvesWithHtml(res)) {
       res.on('data', chunk => chunks.push(chunk))
     }

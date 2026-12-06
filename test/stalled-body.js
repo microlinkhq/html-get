@@ -249,3 +249,25 @@ test('fetch drops the html of a complete response that fails for another reason'
   t.false('partial' in result)
   t.false(result.html.includes('The head arrived before the stall'))
 })
+
+test('a retry that redirects to a stall drops the html of the attempt before it', async t => {
+  let attempt = 0
+  const url = await runServer(t, (req, res) => {
+    if (++attempt === 1) {
+      res.setHeader('content-type', 'text/html')
+      return res.write(HEAD)
+    }
+    if (req.url === '/') {
+      res.statusCode = 302
+      res.setHeader('location', '/stall')
+      res.end()
+    }
+  })
+
+  const result = await fetchWithRetryLimit(url, 1)
+
+  t.is(attempt, 3)
+  t.is(result.statusCode, 302)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
