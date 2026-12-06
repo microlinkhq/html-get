@@ -171,7 +171,7 @@ The value `auto` means that that internally use a list of websites that don't ne
 
 See [getMode parameter](#getMode) for know more.
 
-A prerendered page comes back with the `hidden` attribute on every element the browser does not show (`display: none`, `visibility: hidden` or `opacity: 0`), so a closed cookie banner or modal is skipped by readers that honor `hidden`, such as Readability and defuddle. Only the outermost hidden element is marked, and an element hidden with `visibility: hidden` is walked into when a descendant sets `visibility: visible`; content inside a collapsed tab or accordion is marked too. `fetch` mode returns the HTML as served.
+A prerendered page comes back with the `hidden` attribute on every element the browser does not show (`display: none`, `visibility: hidden` or `opacity: 0`), so a closed cookie banner or modal is skipped by readers that honor `hidden`, such as Readability and defuddle. Only the outermost hidden element is marked. An element hidden with `visibility: hidden` is walked into when a descendant sets `visibility: visible`, and its own text is wrapped in a `<span hidden>`. Shadow DOM content is judged by how its shadow tree renders before it is flattened into the page. Content inside a collapsed tab or accordion is marked too. `fetch` mode returns the HTML as served.
 
 ##### puppeteerOpts
 
