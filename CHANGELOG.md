@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.30.2 (2026-12-06)
+
+
+### Bug Fixes
+
+* **util:** read a content-type behind byte-order marks ([#329](https://github.com/microlinkhq/html-get/issues/329)) ([e2010c5](https://github.com/microlinkhq/html-get/commit/e2010c501d924fcd5942f2f4f75cfe8a361b84c6))
+
 ### 2.30.1 (2026-12-06)
 
 ## 2.30.0 (2026-12-06)
