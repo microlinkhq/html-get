@@ -296,3 +296,28 @@ test('fetch answers an empty document when an async decoder rejects the stalled 
   t.false('partial' in result)
   t.false(result.$.html().includes('The head arrived before the stall'))
 })
+
+const getStalledContent = (url, toEncode) =>
+  getHTML.getContent(String(url), 'fetch', {
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 } },
+    toEncode
+  })
+
+test('a decoder that fills an empty body does not make a stall before any byte partial', async t => {
+  const url = await runStalledServer(t)
+
+  const result = await getStalledContent(url, () => '<html><title>from the decoder</title></html>')
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+})
+
+test('a decoder that rejects without an error answers an empty document', async t => {
+  const url = await runStalledServer(t, HEAD)
+
+  // eslint-disable-next-line prefer-promise-reject-errors
+  const result = await getStalledContent(url, () => Promise.reject())
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+})

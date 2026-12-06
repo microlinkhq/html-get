@@ -68,10 +68,15 @@ const isBodyCut = error => error instanceof got.TimeoutError || error instanceof
 
 const readCutHtml = async (error, readHtmlBody, toEncode) => {
   if (!isBodyCut(error) || !error.response) return
+  const body = readHtmlBody()
+  if (body.length === 0) return
   try {
-    return await toEncode(readHtmlBody(), error.response.headers['content-type'])
+    return await toEncode(body, error.response.headers['content-type'])
   } catch (encodeError) {
-    debug('fetch:partial:error', { url: error.response.url, message: encodeError.message })
+    debug('fetch:partial:error', {
+      url: error.response.url,
+      message: encodeError?.message || encodeError
+    })
   }
 }
 
