@@ -34,6 +34,15 @@ const withPage = async (t, html) => {
   return page
 }
 
+const mark = async (t, body, head = '') => {
+  const page = await withPage(
+    t,
+    `<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`
+  )
+  await markHidden(page)
+  return cheerio.load(await page.content())
+}
+
 const ARTICLE = '<main><h1>Title</h1><p id="content">The article everyone came to read.</p></main>'
 
 test('an element hidden with an inline style is marked hidden', async t => {
@@ -47,7 +56,7 @@ test('an element hidden with an inline style is marked hidden', async t => {
 })
 
 test('an element hidden by a stylesheet rule is marked hidden', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<div id="banner" class="cookie-bar">We use cookies.</div>`,
     '<style>.cookie-bar { display: none }</style>'
@@ -57,7 +66,7 @@ test('an element hidden by a stylesheet rule is marked hidden', async t => {
 })
 
 test('an element with visibility hidden is marked hidden', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<div id="banner" style="visibility:hidden">We use cookies.</div>`
   )
@@ -65,7 +74,7 @@ test('an element with visibility hidden is marked hidden', async t => {
 })
 
 test('a fully transparent element is marked hidden', async t => {
-  const $ = await prerender(t, `${ARTICLE}<div id="banner" style="opacity:0">We use cookies.</div>`)
+  const $ = await mark(t, `${ARTICLE}<div id="banner" style="opacity:0">We use cookies.</div>`)
   t.true(isHidden($, '#banner'))
 })
 
@@ -78,7 +87,7 @@ test('an element a script hides after load is marked hidden', async t => {
 })
 
 test('only the outermost hidden element is marked', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<div id="banner" style="display:none"><p id="notice">We use <b>cookies</b>.</p></div>`
   )
@@ -88,7 +97,7 @@ test('only the outermost hidden element is marked', async t => {
 })
 
 test('a display contents wrapper is walked into, not marked', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `<div id="wrapper" style="display:contents">${ARTICLE}<div id="banner" style="display:none">We use cookies.</div></div>`
   )
@@ -98,7 +107,7 @@ test('a display contents wrapper is walked into, not marked', async t => {
 })
 
 test('a visibility hidden element with a visible descendant is walked into, not marked', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<div id="parent" style="visibility:hidden">Hidden text<p id="shown" style="visibility:visible">Shown text</p><p id="note">Hidden note</p></div>`
   )
@@ -115,7 +124,7 @@ test('a visibility hidden element with a visible descendant is walked into, not 
 })
 
 test('whitespace beside a visible descendant is not wrapped', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<div id="parent" style="visibility:hidden">\n  <p id="shown" style="visibility:visible">Shown text</p>\n</div>`
   )
@@ -123,15 +132,12 @@ test('whitespace beside a visible descendant is not wrapped', async t => {
 })
 
 test('a display contents wrapper keeps its own text unwrapped', async t => {
-  const $ = await prerender(
-    t,
-    `<div id="wrapper" style="display:contents">Wrapper text${ARTICLE}</div>`
-  )
+  const $ = await mark(t, `<div id="wrapper" style="display:contents">Wrapper text${ARTICLE}</div>`)
   t.is($('[hidden]').length, 0)
 })
 
 test('a transparent element is marked even when a descendant sets visibility visible', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<div id="banner" style="opacity:0;visibility:hidden"><p id="notice" style="visibility:visible">We use cookies.</p></div>`
   )
@@ -140,13 +146,13 @@ test('a transparent element is marked even when a descendant sets visibility vis
 })
 
 test('visible content is left untouched', async t => {
-  const $ = await prerender(t, ARTICLE)
+  const $ = await mark(t, ARTICLE)
   t.is($('[hidden]').length, 0)
   t.is($('#content').text(), 'The article everyone came to read.')
 })
 
 test('nothing is marked when the body itself is hidden', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<div id="banner" style="display:none">We use cookies.</div>`,
     '<style>body { visibility: hidden }</style>'
@@ -155,7 +161,7 @@ test('nothing is marked when the body itself is hidden', async t => {
 })
 
 test('elements that are never rendered are not marked', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<map name="m"><area id="area" href="/"></map><base id="base" href="/"><basefont id="basefont"><datalist id="datalist"><option>a</option></datalist><link id="link" rel="author" href="/"><meta id="meta" itemprop="x" content="y"><noembed id="noembed">noembed</noembed><noframes id="noframes">noframes</noframes><noscript id="noscript">Enable JavaScript</noscript><object><param id="param" name="a" value="b"></object><ruby>漢<rp id="rp">(</rp><rt>kan</rt><rp>)</rp></ruby><script id="script">window.ready = true</script><video><source id="source" src="/a.mp4"><track id="track" src="/a.vtt"></video><style id="style">p { color: black }</style><template id="template"><p>row</p></template><title id="title">Title</title>`
   )
@@ -168,7 +174,7 @@ test('elements that are never rendered are not marked', async t => {
 })
 
 test('options inside a visible select are not marked', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<select id="lang"><option>English</option><option>Español</option></select>`
   )
@@ -177,7 +183,7 @@ test('options inside a visible select are not marked', async t => {
 })
 
 test('svg internals are not marked', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<svg id="icon" width="10" height="10"><defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>`
   )
@@ -185,7 +191,7 @@ test('svg internals are not marked', async t => {
 })
 
 test('a hidden svg or math element is marked hidden', async t => {
-  const $ = await prerender(
+  const $ = await mark(
     t,
     `${ARTICLE}<svg id="sprite" style="display:none"><symbol id="s"><path d="M0 0h1"/></symbol></svg><math id="formula" style="display:none"><mi>x</mi></math>`
   )
