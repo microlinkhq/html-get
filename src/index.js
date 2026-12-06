@@ -70,7 +70,7 @@ const isEncoded = headers => {
   return Boolean(encoding) && encoding.toLowerCase() !== 'identity'
 }
 
-const isConvertedDocument = (res, url, pandoc) => {
+const isDocument = (res, url, pandoc) => {
   const contentType = getContentType(res.headers)
   if (contentType === 'application/pdf') return true
   return Boolean(pandoc) && Boolean(getOfficeFormat({ contentType, url: [res.url, url] }))
@@ -83,7 +83,7 @@ const limitBody = (req, url, { maxBodySize, maxDocumentSize, pandoc }) => {
     req.cancel()
   }
   req.on('response', res => {
-    const maxSize = isConvertedDocument(res, url, pandoc) ? maxDocumentSize : maxBodySize
+    const maxSize = isDocument(res, url, pandoc) ? maxDocumentSize : maxBodySize
     const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
     if (announced > maxSize) stop()
     let received = 0
