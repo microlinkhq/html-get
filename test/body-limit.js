@@ -206,13 +206,39 @@ test('without maxBodySize the body is read whole, as before', async t => {
   t.is(sent.bytes, size)
 })
 
+for (const limit of [Infinity, -Infinity, NaN]) {
+  test(`a limit of ${limit} reads the body whole`, async t => {
+    const size = MAX_BODY_SIZE * 2
+    const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream', size })
+
+    const { statusCode } = await fetchWithLimit(await url, { maxBodySize: limit })
+
+    t.is(statusCode, 200)
+    t.is(sent.bytes, size)
+  })
+}
+
+const failedBrowserless = () => ({
+  evaluate: () => async () => {
+    throw new Error('empty response')
+  }
+})
+
+test('an office document under prerender gets the body limit, since its fetch converts nothing', async t => {
+  const { url, sent } = runFileServer(t, { contentType: DOCX })
+
+  const { statusCode } = await getHTML(String(new URL('/download', await url)), {
+    prerender: true,
+    getBrowserless: async () => failedBrowserless(),
+    maxBodySize: MAX_BODY_SIZE
+  })
+
+  t.is(statusCode, 200)
+  t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+})
+
 test('the fetch prerender runs alongside the browser is limited too', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'video/mp4' })
-  const failedBrowserless = () => ({
-    evaluate: () => async () => {
-      throw new Error('empty response')
-    }
-  })
 
   const { statusCode, headers, stats } = await getHTML(String(await url), {
     prerender: true,

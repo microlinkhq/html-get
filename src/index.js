@@ -84,6 +84,7 @@ const limitBody = (req, url, { maxBodySize, maxDocumentSize, pandoc }) => {
   }
   req.on('response', res => {
     const maxSize = isDocument(res, url, pandoc) ? maxDocumentSize : maxBodySize
+    if (!Number.isFinite(maxSize)) return
     const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
     if (announced > maxSize) stop()
     let received = 0
