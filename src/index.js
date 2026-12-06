@@ -9,6 +9,7 @@ const PCancelable = require('p-cancelable')
 const { AbortError } = require('p-retry')
 const htmlEncode = require('html-encode')
 const got = require('@kikobeats/got')
+const { isResponseOk } = require('@kikobeats/got/dist/source/core/utils/is-response-ok')
 const crypto = require('crypto')
 const $ = require('tinyspawn')
 const path = require('path')
@@ -41,6 +42,42 @@ const firstImageSafe = async (filepath, url, opts) => {
 // empty. An empty fragment is still present on `href`, and it must win.
 const inheritRequestFragment = (options, response) => {
   if (!options.url.href.includes('#')) options.url.hash = new URL(response.url).hash
+}
+
+const HTML_DOCUMENT_TYPES = ['text/html', 'application/xhtml+xml']
+
+const resolvesWithBody = res => isResponseOk(res) || !res.request.options.throwHttpErrors
+
+const resolvesWithHtml = res =>
+  HTML_DOCUMENT_TYPES.includes(getContentType(res.headers)) && resolvesWithBody(res)
+
+const recordHtmlBody = req => {
+  let chunks = []
+  req.on('request', () => {
+    chunks = []
+  })
+  req.on('response', res => {
+    if (resolvesWithHtml(res)) {
+      res.on('data', chunk => chunks.push(chunk))
+    }
+  })
+  return () => Buffer.concat(chunks)
+}
+
+const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
+
+const readCutHtml = async (error, readHtmlBody, toEncode) => {
+  if (!isBodyCut(error)) return
+  const body = readHtmlBody()
+  if (body.length === 0) return
+  try {
+    return await toEncode(body, error.response.headers['content-type'])
+  } catch (encodeError) {
+    debug('fetch:partial:error', {
+      url: error.response.url,
+      message: encodeError?.message || encodeError
+    })
+  }
 }
 
 const fetch = PCancelable.fn(
@@ -100,6 +137,7 @@ const fetch = PCancelable.fn(
 
     const redirects = []
     req.on('redirect', res => redirects.push({ statusCode: res.statusCode, url: res.url }))
+    const readHtmlBody = recordHtmlBody(req)
 
     try {
       const res = await req
@@ -193,6 +231,11 @@ const fetch = PCancelable.fn(
         url: error.response ? error.response.url : url,
         headers: error.response ? error.response.headers : {},
         statusCode: error.response ? error.response.statusCode : undefined
+      }
+      const cutHtml = await readCutHtml(error, readHtmlBody, toEncode)
+      if (cutHtml) {
+        debug('fetch:partial', { url, bytes: Buffer.byteLength(cutHtml), reflect })
+        return { ...answer, html: cutHtml, partial: true, mode: 'fetch', redirects }
       }
       return reflect
         ? { isRejected: true, error, ...answer }

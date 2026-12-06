@@ -1,0 +1,323 @@
+'use strict'
+
+const { createGzip, constants } = require('zlib')
+const { runServer, test } = require('./helpers')
+
+const getHTML = require('../src')
+
+const FETCH_TIMEOUT = 500
+
+const HEAD =
+  '<!doctype html><html><head>' +
+  '<title>Stalled post</title>' +
+  '<meta property="og:description" content="The head arrived before the stall">' +
+  '<meta property="og:image" content="https://example.com/cover.png">' +
+  '</head><body><p>first paragraph'
+
+const runStalledServer = (t, head, contentType = 'text/html; charset=utf-8') =>
+  runServer(t, (_, res) => {
+    if (contentType) res.setHeader('content-type', contentType)
+    if (head) res.write(head)
+    else res.flushHeaders()
+  })
+
+const fetchWithRetryLimit = (url, limit) =>
+  getHTML(String(url), {
+    prerender: false,
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit } }
+  })
+
+const failedBrowserless = () => ({
+  evaluate: () => async () => {
+    throw new Error('empty response')
+  }
+})
+
+test('fetch keeps the html read before the body stalls', async t => {
+  const url = await runStalledServer(t, HEAD)
+
+  const { html, statusCode, partial, stats } = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: { timeout: FETCH_TIMEOUT }
+  })
+
+  t.is(stats.mode, 'fetch')
+  t.is(statusCode, 200)
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+  t.true(html.includes('https://example.com/cover.png'))
+})
+
+test('fetch keeps the html of a compressed body that stalls', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.setHeader('content-encoding', 'gzip')
+    const gzip = createGzip()
+    gzip.pipe(res)
+    gzip.write(HEAD)
+    gzip.flush(constants.Z_SYNC_FLUSH)
+  })
+
+  const { html, partial } = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: { timeout: FETCH_TIMEOUT }
+  })
+
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+  t.true(html.includes('https://example.com/cover.png'))
+})
+
+test('a failed prerender keeps the html its fetch read before the body stalled', async t => {
+  const url = await runStalledServer(t, HEAD)
+
+  const { html, statusCode, partial, stats } = await getHTML(String(url), {
+    prerender: true,
+    getBrowserless: failedBrowserless,
+    puppeteerOpts: { timeout: FETCH_TIMEOUT * 2 }
+  })
+
+  t.is(stats.mode, 'fetch')
+  t.is(statusCode, 200)
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+  t.true(html.includes('https://example.com/cover.png'))
+})
+
+test('fetch answers an empty document when the body stalls before any byte', async t => {
+  const url = await runStalledServer(t)
+
+  const result = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: { timeout: FETCH_TIMEOUT }
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.false(result.html.includes('og:description'))
+})
+
+test('a failed prerender answers an empty document when its fetch read no byte', async t => {
+  const url = await runStalledServer(t)
+
+  const result = await getHTML(String(url), {
+    prerender: true,
+    getBrowserless: failedBrowserless,
+    puppeteerOpts: { timeout: FETCH_TIMEOUT * 2 }
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.false(result.html.includes('og:description'))
+})
+
+test('a complete response is not marked as partial', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(`${HEAD}</p></body></html>`)
+  })
+
+  const result = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: { timeout: FETCH_TIMEOUT }
+  })
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.true(result.html.includes('The head arrived before the stall'))
+})
+
+test('fetch keeps the html read before a stalled xhtml body', async t => {
+  const url = await runStalledServer(t, HEAD, 'application/xhtml+xml')
+
+  const { html, partial } = await fetchWithRetryLimit(url, 0)
+
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+})
+
+for (const contentType of ['application/pdf', 'text/plain', null]) {
+  test(`fetch drops a stalled body that is not html (${contentType})`, async t => {
+    const url = await runStalledServer(t, HEAD, contentType)
+
+    const result = await fetchWithRetryLimit(url, 0)
+
+    t.is(result.statusCode, 200)
+    t.false('partial' in result)
+    t.false(result.html.includes('The head arrived before the stall'))
+  })
+}
+
+test('a retried fetch keeps only the html of its last attempt', async t => {
+  let attempt = 0
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.write(`${HEAD}<span>attempt ${++attempt}</span>`)
+  })
+
+  const { html, partial } = await fetchWithRetryLimit(url, 1)
+
+  t.is(attempt, 2)
+  t.true(partial)
+  t.true(html.includes('attempt 2'))
+  t.false(html.includes('attempt 1'))
+})
+
+test('a retry that stalls before its headers drops the html of the attempt before it', async t => {
+  let attempt = 0
+  const url = await runServer(t, (_, res) => {
+    if (++attempt > 1) return
+    res.setHeader('content-type', 'text/html')
+    res.write(HEAD)
+  })
+
+  const result = await fetchWithRetryLimit(url, 1)
+
+  t.is(attempt, 2)
+  t.is(result.statusCode, undefined)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
+
+const runStalledErrorServer = t =>
+  runServer(t, (_, res) => {
+    res.statusCode = 404
+    res.setHeader('content-type', 'text/html')
+    res.write(HEAD)
+  })
+
+test('fetch drops the html of a stalled http error, as it does for a complete one', async t => {
+  const url = await runStalledErrorServer(t)
+
+  const result = await fetchWithRetryLimit(url, 0)
+
+  t.is(result.statusCode, 404)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
+
+test('fetch keeps the html of a stalled http error when got does not throw on it', async t => {
+  const url = await runStalledErrorServer(t)
+
+  const { html, statusCode, partial } = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 }, throwHttpErrors: false }
+  })
+
+  t.is(statusCode, 404)
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+})
+
+test('fetch keeps the html read before the connection drops', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.write(HEAD, () => setTimeout(() => res.socket.destroy(), 50))
+  })
+
+  const { html, statusCode, partial } = await fetchWithRetryLimit(url, 0)
+
+  t.is(statusCode, 200)
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+})
+
+test('fetch drops the html of a complete response that fails for another reason', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(HEAD)
+  })
+
+  const result = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: {
+      timeout: FETCH_TIMEOUT,
+      retry: { limit: 0 },
+      hooks: {
+        afterResponse: [
+          () => {
+            throw new Error('rejected by a hook')
+          }
+        ]
+      }
+    }
+  })
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
+
+test('a retry that redirects to a stall drops the html of the attempt before it', async t => {
+  let attempt = 0
+  const url = await runServer(t, (req, res) => {
+    if (++attempt === 1) {
+      res.setHeader('content-type', 'text/html')
+      return res.write(HEAD)
+    }
+    if (req.url === '/') {
+      res.statusCode = 302
+      res.setHeader('location', '/stall')
+      res.end()
+    }
+  })
+
+  const result = await fetchWithRetryLimit(url, 1)
+
+  t.is(attempt, 3)
+  t.is(result.statusCode, 302)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
+
+test('fetch answers an empty document when the stalled html cannot be decoded', async t => {
+  const url = await runStalledServer(t, HEAD, 'text/html; charset=x-unknown-charset')
+
+  const result = await fetchWithRetryLimit(url, 0)
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
+
+test('fetch answers an empty document when an async decoder rejects the stalled html', async t => {
+  const url = await runStalledServer(t, HEAD)
+
+  const result = await getHTML.getContent(String(url), 'fetch', {
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 } },
+    toEncode: async () => {
+      throw new Error('cannot decode')
+    }
+  })
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.false(result.$.html().includes('The head arrived before the stall'))
+})
+
+const getStalledContent = (url, toEncode) =>
+  getHTML.getContent(String(url), 'fetch', {
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 } },
+    toEncode
+  })
+
+test('a decoder that fills an empty body does not make a stall before any byte partial', async t => {
+  const url = await runStalledServer(t)
+
+  const result = await getStalledContent(url, () => '<html><title>from the decoder</title></html>')
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+})
+
+test('a decoder that rejects without an error answers an empty document', async t => {
+  const url = await runStalledServer(t, HEAD)
+
+  // eslint-disable-next-line prefer-promise-reject-errors
+  const result = await getStalledContent(url, () => Promise.reject())
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+})
