@@ -296,6 +296,20 @@ test('an office document with pandoc turned off gets the body limit, since it is
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
 
+test('an html page at an office extension gets the body limit, since it is a page', async t => {
+  const { url, sent } = runFileServer(t, {
+    contentType: 'text/html; charset=utf-8',
+    withLength: false
+  })
+
+  const { partial } = await fetchWithLimit(new URL('/notes.docx', await url), {
+    pandoc: convertedPandoc
+  })
+
+  t.true(partial)
+  t.true(sent.bytes < MAX_BODY_SIZE + SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+})
+
 test('an office document over the document limit is not read', async t => {
   const { url, sent } = runFileServer(t, {
     contentType: 'application/octet-stream',
