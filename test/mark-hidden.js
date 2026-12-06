@@ -199,7 +199,8 @@ customElements.define('x-card', class extends HTMLElement {
   connectedCallback () {
     if (this.shadowRoot) return
     this.attachShadow({ mode: 'open' }).innerHTML =
-      '<div class="card"><p class="shown">Shadow text</p><p class="gone" style="display:none">Shadow hidden</p><slot></slot></div>'
+      '<div class="card"><p class="shown">Shadow text</p><p class="gone" style="display:none">Shadow hidden</p>' +
+      '<div class="veil" style="visibility:hidden">Veil text<span class="peek" style="visibility:visible">Peek</span></div><slot></slot></div>'
   }
 })
 customElements.define('x-frame', class extends HTMLElement {
@@ -228,7 +229,10 @@ test('visible shadow content is not marked and hidden shadow content is', async 
   t.false(isHidden($, 'x-card .shown'))
   t.false(isHidden($, '#slotted'))
   t.true(isHidden($, 'x-card .gone'))
-  t.is($('[hidden]').length, 1)
+  t.false(isHidden($, 'x-card .veil'))
+  t.false(isHidden($, 'x-card .peek'))
+  t.is($('x-card .veil > span[hidden]').text(), 'Veil text')
+  t.is($('[hidden]').length, 2)
 })
 
 test('nested shadow content is marked through every host', async t => {
@@ -237,7 +241,8 @@ test('nested shadow content is marked through every host', async t => {
   t.false(isHidden($, 'x-frame .frame'))
   t.false(isHidden($, 'x-frame .shown'))
   t.true(isHidden($, 'x-frame .gone'))
-  t.is($('[hidden]').length, 1)
+  t.is($('x-frame .veil > span[hidden]').text(), 'Veil text')
+  t.is($('[hidden]').length, 2)
 })
 
 test('a visibility hidden host with visible shadow content is walked into', async t => {
@@ -270,9 +275,9 @@ test('a document without a body marks nothing', async t => {
 test('the number of marked elements is returned', async t => {
   const page = await withPage(
     t,
-    `<!DOCTYPE html><html><body>${ARTICLE}<div style="display:none">a</div><div style="display:none">b</div></body></html>`
+    `<!DOCTYPE html><html><body>${ARTICLE}<div style="display:none">a</div><div style="display:none">b</div><div style="visibility:hidden">c<b style="visibility:visible">d</b>e</div></body></html>`
   )
-  t.is(await markHidden(page), 2)
+  t.is(await markHidden(page), 4)
 })
 
 test('nested visibility hidden wrappers are scanned once', async t => {
@@ -296,6 +301,21 @@ test('nested visibility hidden wrappers are scanned once', async t => {
   const elements = await page.evaluate(() => document.body.querySelectorAll('*').length)
   const checks = await page.evaluate(() => window.visibilityChecks)
   t.true(checks <= 3 * elements, `${checks} checks for ${elements} elements`)
+})
+
+const unflattenedHost =
+  light => `<!DOCTYPE html><html><body>${ARTICLE}<div id="host">${light}</div><script>
+document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p style="display:none">Shadow hidden</p><slot></slot>'
+</script></body></html>`
+
+test('a shadow tree is not mapped onto light content with another shape', async t => {
+  const page = await withPage(t, unflattenedHost('<b>Slotted</b>'))
+  t.is(await markHidden(page), 0)
+})
+
+test('a shadow tree is not mapped onto light content with other tags', async t => {
+  const page = await withPage(t, unflattenedHost('<b>Slotted</b><i>More</i>'))
+  t.is(await markHidden(page), 0)
 })
 
 test('a page that cannot be evaluated keeps its html', async t => {
