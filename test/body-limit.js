@@ -205,6 +205,24 @@ test.serial('a pdf over the body limit is still read, because it is converted', 
   t.is(sent.bytes, MAX_BODY_SIZE * 2)
 })
 
+test.serial(
+  'a pdf whose content-type starts with a byte-order mark gets the document limit',
+  async t => {
+    const { url, sent } = runFileServer(t, {
+      contentType: '\u00ef\u00bb\u00bfapplication/pdf',
+      size: MAX_BODY_SIZE * 2
+    })
+
+    const { statusCode } = await fetchWithLimit(await url, {
+      mutool: false,
+      maxDocumentSize: MAX_BODY_SIZE * 4
+    })
+
+    t.is(statusCode, 200)
+    t.is(sent.bytes, MAX_BODY_SIZE * 2)
+  }
+)
+
 test.serial('without maxBodySize the body is read whole, as before', async t => {
   const size = MAX_BODY_SIZE * 2
   const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream', size })

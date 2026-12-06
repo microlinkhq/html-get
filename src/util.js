@@ -12,9 +12,24 @@ const UNKNOWN_CONTENT_TYPE = { type: undefined, parameters: {} }
 
 const SEPARATOR = /,|\r?\n/
 
+const BYTE_ORDER_MARKS = [
+  '\ufeff',
+  '\u00ef\u00bb\u00bf',
+  '\u0000\u0000\u00fe\u00ff',
+  '\u00ff\u00fe\u0000\u0000',
+  '\u00fe\u00ff',
+  '\u00ff\u00fe'
+]
+
+const LEADING_WHITESPACE_AND_BYTE_ORDER_MARKS = new RegExp(
+  `^(?:[\\t ]|${BYTE_ORDER_MARKS.join('|')})+`
+)
+
 const parseContentType = contentType => {
   if (typeof contentType !== 'string') return UNKNOWN_CONTENT_TYPE
-  const parsed = parse(contentType.split(SEPARATOR)[0])
+  const parsed = parse(
+    contentType.replace(LEADING_WHITESPACE_AND_BYTE_ORDER_MARKS, '').split(SEPARATOR)[0]
+  )
   return parsed.type?.includes('/') ? parsed : UNKNOWN_CONTENT_TYPE
 }
 
