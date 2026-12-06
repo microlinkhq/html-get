@@ -7,6 +7,8 @@ const { getBrowserContext, runServer, test } = require('./helpers')
 const getHTML = require('..')
 const markHidden = require('../src/mark-hidden')
 
+const PRERENDER_TIMEOUT = 30000
+
 const toDocument = (body, head = '') =>
   `<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`
 
@@ -21,7 +23,7 @@ const prerender = async (t, body, head) => {
   const { html, stats } = await getHTML(String(url), {
     prerender: true,
     getBrowserless: () => getBrowserContext(t),
-    puppeteerOpts: { adblock: false }
+    puppeteerOpts: { adblock: false, timeout: PRERENDER_TIMEOUT }
   })
   t.is(stats.mode, 'prerender')
   return cheerio.load(html)

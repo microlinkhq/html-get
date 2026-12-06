@@ -14,6 +14,7 @@ const SAMPLE_XLSX = path.join(__dirname, 'fixtures', 'office', 'sample.xlsx')
 const SAMPLE_PDF = path.join(os.tmpdir(), 'html-get-convert-limits.pdf')
 const FETCH_TIMEOUT = 5000
 const SERVER_DELAY = 300
+const KILL_TIMEOUT = 50
 
 const pandoc = getHTML.defaultPandoc()
 const mutool = getHTML.defaultMutool()
@@ -45,9 +46,21 @@ const abortedSignal = () => {
   return controller.signal
 }
 
+const stalledInput = async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'html-get-convert-limits-'))
+  const fifo = path.join(dir, 'input.fifo')
+  await execFile('mkfifo', [fifo])
+  const writer = fs.openSync(fifo, fs.constants.O_RDWR)
+  t.teardown(() => {
+    fs.closeSync(writer)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  return fifo
+}
+
 withPandoc('pandoc is killed when its timeout passes', async t => {
   const error = await t.throwsAsync(
-    pandoc('xlsx', SAMPLE_XLSX, { signal: openSignal(), timeout: 1 })
+    pandoc('html', await stalledInput(t), { signal: openSignal(), timeout: KILL_TIMEOUT })
   )
   t.is(error.signalCode, 'SIGKILL')
 })
@@ -84,13 +97,7 @@ const waitFor = async (read, attempts = 50) => {
 }
 
 withPandoc('a running pandoc is killed when its signal aborts', async t => {
-  const fifo = path.join(os.tmpdir(), `html-get-convert-limits-${process.pid}-${Date.now()}.fifo`)
-  await execFile('mkfifo', [fifo])
-  const writer = fs.openSync(fifo, fs.constants.O_RDWR)
-  t.teardown(() => {
-    fs.closeSync(writer)
-    fs.rmSync(fifo, { force: true })
-  })
+  const fifo = await stalledInput(t)
   const controller = new AbortController()
   const running = pandoc('html', fifo, { signal: controller.signal, timeout: FETCH_TIMEOUT })
   running.catch(() => {})
