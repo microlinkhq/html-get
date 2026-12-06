@@ -161,6 +161,16 @@ test('svg internals are not marked', async t => {
   t.is($('[hidden]').length, 0)
 })
 
+test('a hidden svg or math element is marked hidden', async t => {
+  const $ = await prerender(
+    t,
+    `${ARTICLE}<svg id="sprite" style="display:none"><symbol id="s"><path d="M0 0h1"/></symbol></svg><math id="formula" style="display:none"><mi>x</mi></math>`
+  )
+  t.true(isHidden($, '#sprite'))
+  t.true(isHidden($, '#formula'))
+  t.is($('[hidden]').length, 2)
+})
+
 test('fetch mode returns the html as served', async t => {
   const url = await serve(
     t,
