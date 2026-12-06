@@ -51,15 +51,13 @@ const markHiddenInPage = options => {
     element.namespaceURI !== HTML_NAMESPACE || element.tagName === 'SELECT'
 
   const lightCopies = host => {
-    const shadowElements = host.shadowRoot.querySelectorAll('*')
+    const shadowElements = [...host.shadowRoot.querySelectorAll('*')]
     const lightElements = host.querySelectorAll('*')
     const linesUp =
       shadowElements.length === lightElements.length &&
-      [...shadowElements].every(
-        (element, index) => element.tagName === lightElements[index].tagName
-      )
+      shadowElements.every((element, index) => element.tagName === lightElements[index].tagName)
     if (!linesUp) return null
-    return new Map([...shadowElements].map((element, index) => [element, lightElements[index]]))
+    return new Map(shadowElements.map((element, index) => [element, lightElements[index]]))
   }
 
   const findHidden = root => {
