@@ -99,7 +99,7 @@ The most bytes, after decompression, read from a response that is not a PDF or o
 
 A response over the limit still answers its `url`, `statusCode` and `headers`. An HTML page keeps what was read before the limit, with `partial: true`. An HTML page with nothing read, or in a charset that cannot be decoded, and anything else answer an empty `html`. The `afterResponse` hooks in `gotOpts` do not run for it, because the body never finishes.
 
-Without it, a URL that answers a large file (a video, an archive) is held whole in memory: a 300MB `video/mp4` peaked at 362MB of RSS. With a 32MB limit it peaked at 0MB when the response had a `content-length`, and at 71MB when it did not.
+Without it, a URL that answers a large file (a video, an archive) is held whole in memory: a 300MB `video/mp4` raised the peak RSS by 950MB. With a 32MB limit it raised it by 3MB when the response had a `content-length`, and by 71MB when it did not.
 
 ##### maxDocumentSize
 
