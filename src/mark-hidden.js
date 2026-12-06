@@ -53,10 +53,8 @@ const markHiddenInPage = options => {
   const lightCopies = host => {
     const shadowElements = host.shadowRoot.querySelectorAll('*')
     const lightElements = host.querySelectorAll('*')
-    const copies = new Map()
-    if (shadowElements.length !== lightElements.length) return copies
-    shadowElements.forEach((element, index) => copies.set(element, lightElements[index]))
-    return copies
+    if (shadowElements.length !== lightElements.length) return null
+    return new Map([...shadowElements].map((element, index) => [element, lightElements[index]]))
   }
 
   const findHidden = root => {
@@ -65,9 +63,10 @@ const markHiddenInPage = options => {
 
     const findInShadow = host => {
       const copies = lightCopies(host)
+      if (!copies) return
       const inShadow = findHidden(host.shadowRoot)
-      for (const element of inShadow.hidden) { if (copies.has(element)) hidden.push(copies.get(element)) }
-      for (const element of inShadow.hiddenText) { if (copies.has(element)) hiddenText.push(copies.get(element)) }
+      hidden.push(...inShadow.hidden.map(element => copies.get(element)))
+      hiddenText.push(...inShadow.hiddenText.map(element => copies.get(element)))
     }
 
     const decide = element => {
