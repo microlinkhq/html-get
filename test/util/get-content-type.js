@@ -43,7 +43,7 @@ for (const [label, mark] of [
 }
 
 test('keep a byte-order mark that does not lead the header', t => {
-  t.is(getCharset(contentType('text/plain; charset=\ufeffutf-8')), '\ufeffutf-8')
+  t.is(getCharset(contentType('text/plain;charset=\ufeffutf-8')), '\ufeffutf-8')
 })
 
 test('return undefined for invalid media type instead of throwing', t => {
