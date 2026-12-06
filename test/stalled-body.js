@@ -281,3 +281,18 @@ test('fetch answers an empty document when the stalled html cannot be decoded', 
   t.false('partial' in result)
   t.false(result.html.includes('The head arrived before the stall'))
 })
+
+test('fetch answers an empty document when an async decoder rejects the stalled html', async t => {
+  const url = await runStalledServer(t, HEAD)
+
+  const result = await getHTML.getContent(String(url), 'fetch', {
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 } },
+    toEncode: async () => {
+      throw new Error('cannot decode')
+    }
+  })
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.false(result.$.html().includes('The head arrived before the stall'))
+})
