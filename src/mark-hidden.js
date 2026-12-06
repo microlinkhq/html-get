@@ -68,30 +68,31 @@ const markHiddenInPage = options => {
 
     const findInShadow = host => {
       const copies = lightCopies(host)
-      if (!copies) return
+      if (!copies) return false
       const inShadow = findHidden(host.shadowRoot)
       hidden.push(...inShadow.hidden.map(element => copies.get(element)))
       hiddenText.push(...inShadow.hiddenText.map(element => copies.get(element)))
+      return true
     }
 
     const decide = element => {
       if (NEVER_RENDERED.has(element.tagName)) return NodeFilter.FILTER_REJECT
-      if (!element.checkVisibility(options)) {
-        const { display, visibility } = getComputedStyle(element)
-        const hidesOwnText = visibility !== 'visible'
-        const showsDescendants =
-          display === 'contents' || (hidesOwnText && hasVisibleDescendant(element))
-        if (!showsDescendants) {
-          hidden.push(element)
-          return NodeFilter.FILTER_REJECT
-        }
-        if (hidesOwnText) hiddenText.push(element)
-      } else if (isMarkedAsAWhole(element)) {
+      const shown = element.checkVisibility(options)
+      if (shown && isMarkedAsAWhole(element)) return NodeFilter.FILTER_REJECT
+      const style = shown ? null : getComputedStyle(element)
+      const hidesOwnText = !shown && style.visibility !== 'visible'
+      const showsDescendants =
+        shown || style.display === 'contents' || (hidesOwnText && hasVisibleDescendant(element))
+      if (!showsDescendants) {
+        hidden.push(element)
         return NodeFilter.FILTER_REJECT
       }
-      if (!element.shadowRoot) return NodeFilter.FILTER_SKIP
-      findInShadow(element)
-      return NodeFilter.FILTER_REJECT
+      if (element.shadowRoot) {
+        if (findInShadow(element) && hidesOwnText) hiddenText.push(element)
+        return NodeFilter.FILTER_REJECT
+      }
+      if (hidesOwnText) hiddenText.push(element)
+      return NodeFilter.FILTER_SKIP
     }
 
     document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, { acceptNode: decide }).nextNode()

@@ -324,6 +324,16 @@ test('a shadow tree is not mapped onto light content with other tags', async t =
   t.is(await markHidden(page), 0)
 })
 
+test('text slotted from an unflattened visibility hidden host is not wrapped', async t => {
+  const page = await withPage(
+    t,
+    `<!DOCTYPE html><html><body>${ARTICLE}<div id="host" style="visibility:hidden">Slotted text</div><script>
+document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p style="visibility:visible"><slot></slot></p>'
+</script></body></html>`
+  )
+  t.is(await markHidden(page), 0)
+})
+
 test('a page that cannot be evaluated keeps its html', async t => {
   const page = {
     evaluate: async () => {
