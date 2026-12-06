@@ -5,7 +5,7 @@ const debug = require('debug-logfmt')('html-get:mark-hidden')
 const VISIBILITY_OPTIONS = { visibilityProperty: true, opacityProperty: true }
 
 const markHiddenInPage = options => {
-  const { NodeFilter, getComputedStyle } = window
+  const { Node, NodeFilter, getComputedStyle } = window
   const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
   const NEVER_RENDERED = new Set([
     'AREA',
@@ -38,7 +38,7 @@ const markHiddenInPage = options => {
 
   const hasVisibleDescendant = element => {
     if (knownToHaveVisibleDescendant.has(element)) return true
-    for (const descendant of element.querySelectorAll('*')) {
+    for (const descendant of (element.shadowRoot ?? element).querySelectorAll('*')) {
       if (descendant.checkVisibility(options)) {
         rememberAncestors(descendant)
         return true
@@ -47,29 +47,69 @@ const markHiddenInPage = options => {
     return false
   }
 
-  const showsDescendants = element => {
-    const { display, visibility } = getComputedStyle(element)
-    if (display === 'contents') return true
-    return visibility !== 'visible' && hasVisibleDescendant(element)
-  }
-
   const isMarkedAsAWhole = element =>
     element.namespaceURI !== HTML_NAMESPACE || element.tagName === 'SELECT'
 
-  const hidden = []
-  const decide = element => {
-    if (NEVER_RENDERED.has(element.tagName)) return NodeFilter.FILTER_REJECT
-    if (!element.checkVisibility(options)) {
-      if (showsDescendants(element)) return NodeFilter.FILTER_SKIP
-      hidden.push(element)
-      return NodeFilter.FILTER_REJECT
-    }
-    return isMarkedAsAWhole(element) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
+  const lightCopies = host => {
+    const shadowElements = host.shadowRoot.querySelectorAll('*')
+    const lightElements = host.querySelectorAll('*')
+    const copies = new Map()
+    if (shadowElements.length !== lightElements.length) return copies
+    shadowElements.forEach((element, index) => copies.set(element, lightElements[index]))
+    return copies
   }
 
-  document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT, { acceptNode: decide }).nextNode()
+  const findHidden = root => {
+    const hidden = []
+    const hiddenText = []
+
+    const findInShadow = host => {
+      const copies = lightCopies(host)
+      const inShadow = findHidden(host.shadowRoot)
+      for (const element of inShadow.hidden) { if (copies.has(element)) hidden.push(copies.get(element)) }
+      for (const element of inShadow.hiddenText) { if (copies.has(element)) hiddenText.push(copies.get(element)) }
+    }
+
+    const decide = element => {
+      if (NEVER_RENDERED.has(element.tagName)) return NodeFilter.FILTER_REJECT
+      if (!element.checkVisibility(options)) {
+        const { display, visibility } = getComputedStyle(element)
+        const hidesOwnText = visibility !== 'visible'
+        const showsDescendants =
+          display === 'contents' || (hidesOwnText && hasVisibleDescendant(element))
+        if (!showsDescendants) {
+          hidden.push(element)
+          return NodeFilter.FILTER_REJECT
+        }
+        if (hidesOwnText) hiddenText.push(element)
+      } else if (isMarkedAsAWhole(element)) {
+        return NodeFilter.FILTER_REJECT
+      }
+      if (!element.shadowRoot) return NodeFilter.FILTER_SKIP
+      findInShadow(element)
+      return NodeFilter.FILTER_REJECT
+    }
+
+    document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, { acceptNode: decide }).nextNode()
+    return { hidden, hiddenText }
+  }
+
+  const hideText = element => {
+    let wrapped = 0
+    for (const node of [...element.childNodes]) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue
+      const span = document.createElement('span')
+      span.hidden = true
+      node.replaceWith(span)
+      span.append(node)
+      wrapped++
+    }
+    return wrapped
+  }
+
+  const { hidden, hiddenText } = findHidden(body)
   for (const element of hidden) element.setAttribute('hidden', '')
-  return hidden.length
+  return hiddenText.reduce((marked, element) => marked + hideText(element), hidden.length)
 }
 
 module.exports = async page => {

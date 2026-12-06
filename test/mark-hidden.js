@@ -105,6 +105,29 @@ test('a visibility hidden element with a visible descendant is walked into, not 
   t.false(isHidden($, '#parent'))
   t.false(isHidden($, '#shown'))
   t.true(isHidden($, '#note'))
+  t.is($('#parent > span[hidden]').text(), 'Hidden text')
+  t.is(
+    $('#parent')
+      .contents()
+      .filter((_, node) => node.type === 'text').length,
+    0
+  )
+})
+
+test('whitespace beside a visible descendant is not wrapped', async t => {
+  const $ = await prerender(
+    t,
+    `${ARTICLE}<div id="parent" style="visibility:hidden">\n  <p id="shown" style="visibility:visible">Shown text</p>\n</div>`
+  )
+  t.is($('[hidden]').length, 0)
+})
+
+test('a display contents wrapper keeps its own text unwrapped', async t => {
+  const $ = await prerender(
+    t,
+    `<div id="wrapper" style="display:contents">Wrapper text${ARTICLE}</div>`
+  )
+  t.is($('[hidden]').length, 0)
 })
 
 test('a transparent element is marked even when a descendant sets visibility visible', async t => {
@@ -169,6 +192,63 @@ test('a hidden svg or math element is marked hidden', async t => {
   t.true(isHidden($, '#sprite'))
   t.true(isHidden($, '#formula'))
   t.is($('[hidden]').length, 2)
+})
+
+const SHADOW_CARD = `<script>
+customElements.define('x-card', class extends HTMLElement {
+  connectedCallback () {
+    if (this.shadowRoot) return
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      '<div class="card"><p class="shown">Shadow text</p><p class="gone" style="display:none">Shadow hidden</p><slot></slot></div>'
+  }
+})
+customElements.define('x-frame', class extends HTMLElement {
+  connectedCallback () {
+    if (this.shadowRoot) return
+    this.attachShadow({ mode: 'open' }).innerHTML = '<section class="frame"><x-card></x-card></section>'
+  }
+})
+customElements.define('x-veil', class extends HTMLElement {
+  connectedCallback () {
+    if (this.shadowRoot) return
+    this.attachShadow({ mode: 'open' }).innerHTML =
+      'Veiled text<p class="shown" style="visibility:visible">Shadow text</p>'
+  }
+})
+</script>`
+
+test('visible shadow content is not marked and hidden shadow content is', async t => {
+  const $ = await prerender(
+    t,
+    `${ARTICLE}<x-card><b id="slotted">Slotted text</b></x-card>`,
+    SHADOW_CARD
+  )
+  t.is($('x-card .shown').text(), 'Shadow text')
+  t.false(isHidden($, 'x-card .card'))
+  t.false(isHidden($, 'x-card .shown'))
+  t.false(isHidden($, '#slotted'))
+  t.true(isHidden($, 'x-card .gone'))
+  t.is($('[hidden]').length, 1)
+})
+
+test('nested shadow content is marked through every host', async t => {
+  const $ = await prerender(t, `${ARTICLE}<x-frame></x-frame>`, SHADOW_CARD)
+  t.is($('x-frame .shown').text(), 'Shadow text')
+  t.false(isHidden($, 'x-frame .frame'))
+  t.false(isHidden($, 'x-frame .shown'))
+  t.true(isHidden($, 'x-frame .gone'))
+  t.is($('[hidden]').length, 1)
+})
+
+test('a visibility hidden host with visible shadow content is walked into', async t => {
+  const $ = await prerender(
+    t,
+    `${ARTICLE}<x-veil id="veil" style="visibility:hidden"></x-veil>`,
+    SHADOW_CARD
+  )
+  t.false(isHidden($, '#veil'))
+  t.false(isHidden($, '#veil .shown'))
+  t.is($('#veil > span[hidden]').text(), 'Veiled text')
 })
 
 test('fetch mode returns the html as served', async t => {
