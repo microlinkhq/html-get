@@ -12,7 +12,16 @@ const UNKNOWN_CONTENT_TYPE = { type: undefined, parameters: {} }
 
 const SEPARATOR = /,|\r?\n/
 
-const LEADING_BYTE_ORDER_MARKS = /^(?:\u00ef\u00bb\u00bf|\ufeff)+/
+const BYTE_ORDER_MARKS = [
+  '\ufeff',
+  '\u00ef\u00bb\u00bf',
+  '\u0000\u0000\u00fe\u00ff',
+  '\u00ff\u00fe\u0000\u0000',
+  '\u00fe\u00ff',
+  '\u00ff\u00fe'
+]
+
+const LEADING_BYTE_ORDER_MARKS = new RegExp(`^(?:${BYTE_ORDER_MARKS.join('|')})+`)
 
 const parseContentType = contentType => {
   if (typeof contentType !== 'string') return UNKNOWN_CONTENT_TYPE

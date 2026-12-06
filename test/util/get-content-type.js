@@ -2,7 +2,7 @@
 
 const test = require('ava').default
 
-const { getContentType } = require('../../src/util')
+const { getCharset, getContentType } = require('../../src/util')
 
 const { createHeaders } = require('../helpers')
 
@@ -27,14 +27,23 @@ test('handle CRLF-duplicated content-type headers', t => {
 })
 
 for (const [label, mark] of [
-  ['as latin1 bytes', '\u00ef\u00bb\u00bf'],
-  ['as a code point', '\ufeff']
+  ['as a code point', '\ufeff'],
+  ['as utf-8 latin1 bytes', '\u00ef\u00bb\u00bf'],
+  ['as utf-16be latin1 bytes', '\u00fe\u00ff'],
+  ['as utf-16le latin1 bytes', '\u00ff\u00fe'],
+  ['as utf-32be latin1 bytes', '\u0000\u0000\u00fe\u00ff'],
+  ['as utf-32le latin1 bytes', '\u00ff\u00fe\u0000\u0000']
 ]) {
   test(`ignore leading byte-order marks ${label}`, t => {
     t.is(getContentType(contentType(`${mark}application/pdf`)), 'application/pdf')
     t.is(getContentType(contentType(`${mark}${mark}text/plain; charset=utf-8`)), 'text/plain')
+    t.is(getCharset(contentType(`${mark}text/plain; charset=UTF-8`)), 'utf-8')
   })
 }
+
+test('keep a byte-order mark that does not lead the header', t => {
+  t.is(getCharset(contentType('text/plain; charset=\ufeffutf-8')), '\ufeffutf-8')
+})
 
 test('return undefined for invalid media type instead of throwing', t => {
   t.is(getContentType(contentType('')), undefined)
