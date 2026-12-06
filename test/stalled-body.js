@@ -14,11 +14,17 @@ const HEAD =
   '<meta property="og:image" content="https://example.com/cover.png">' +
   '</head><body><p>first paragraph'
 
-const runStalledServer = (t, head) =>
+const runStalledServer = (t, head, contentType = 'text/html; charset=utf-8') =>
   runServer(t, (_, res) => {
-    res.setHeader('content-type', 'text/html; charset=utf-8')
+    if (contentType) res.setHeader('content-type', contentType)
     if (head) res.write(head)
     else res.flushHeaders()
+  })
+
+const fetchWithRetries = (url, limit) =>
+  getHTML(String(url), {
+    prerender: false,
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit } }
   })
 
 const failedBrowserless = () => ({
@@ -121,4 +127,56 @@ test('a complete response is not marked as partial', async t => {
   t.is(result.statusCode, 200)
   t.false('partial' in result)
   t.true(result.html.includes('The head arrived before the stall'))
+})
+
+test('fetch keeps the html read before a stalled xhtml body', async t => {
+  const url = await runStalledServer(t, HEAD, 'application/xhtml+xml')
+
+  const { html, partial } = await fetchWithRetries(url, 0)
+
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+})
+
+for (const contentType of ['application/pdf', 'text/plain', null]) {
+  test(`fetch drops a stalled body that is not html (${contentType})`, async t => {
+    const url = await runStalledServer(t, HEAD, contentType)
+
+    const result = await fetchWithRetries(url, 0)
+
+    t.is(result.statusCode, 200)
+    t.false('partial' in result)
+    t.false(result.html.includes('The head arrived before the stall'))
+  })
+}
+
+test('a retried fetch keeps only the html of its last attempt', async t => {
+  let attempt = 0
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.write(`${HEAD}<span>attempt ${++attempt}</span>`)
+  })
+
+  const { html, partial } = await fetchWithRetries(url, 1)
+
+  t.is(attempt, 2)
+  t.true(partial)
+  t.true(html.includes('attempt 2'))
+  t.false(html.includes('attempt 1'))
+})
+
+test('a retry that stalls before its headers drops the html of the attempt before it', async t => {
+  let attempt = 0
+  const url = await runServer(t, (_, res) => {
+    if (++attempt > 1) return
+    res.setHeader('content-type', 'text/html')
+    res.write(HEAD)
+  })
+
+  const result = await fetchWithRetries(url, 1)
+
+  t.is(attempt, 2)
+  t.is(result.statusCode, undefined)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
 })
