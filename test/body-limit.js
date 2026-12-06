@@ -230,13 +230,13 @@ test('the fetch prerender runs alongside the browser is limited too', async t =>
 test('an office document stops on the bytes that arrived before pandoc was resolved', async t => {
   const url = await runServer(t, (_, res) => {
     res.writeHead(200, { 'content-type': 'application/octet-stream' })
-    res.write(CHUNK)
+    res.write('first bytes of the document')
   })
   const startedAt = Date.now()
 
   const { statusCode } = await fetchWithLimit(new URL('/notes.docx', url), {
     pandoc: convertedPandoc,
-    maxDocumentSize: CHUNK.length / 2,
+    maxDocumentSize: 1,
     gotOpts: { timeout: STALL_TIMEOUT }
   })
 
