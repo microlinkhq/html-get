@@ -271,3 +271,13 @@ test('a retry that redirects to a stall drops the html of the attempt before it'
   t.false('partial' in result)
   t.false(result.html.includes('The head arrived before the stall'))
 })
+
+test('fetch answers an empty document when the stalled html cannot be decoded', async t => {
+  const url = await runStalledServer(t, HEAD, 'text/html; charset=x-unknown-charset')
+
+  const result = await fetchWithRetryLimit(url, 0)
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})

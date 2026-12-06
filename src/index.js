@@ -66,9 +66,13 @@ const recordHtmlBody = req => {
 
 const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
 
-const readCutHtml = (error, readHtmlBody, toEncode) => {
+const readCutHtml = async (error, readHtmlBody, toEncode) => {
   if (!isBodyCut(error) || !error.response) return
-  return toEncode(readHtmlBody(), error.response.headers['content-type'])
+  try {
+    return await toEncode(readHtmlBody(), error.response.headers['content-type'])
+  } catch (encodeError) {
+    debug('fetch:partial:error', { url: error.response.url, message: encodeError.message })
+  }
 }
 
 const fetch = PCancelable.fn(
