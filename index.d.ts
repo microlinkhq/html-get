@@ -16,7 +16,7 @@ declare namespace htmlGet {
     statusCode: number | undefined
     /** Redirect history */
     redirects: Array<{ statusCode: number; url: string }>
-    /** Set when the body stopped arriving (a timeout, a dropped connection, `maxBodySize` or `maxDocumentSize`): `html` is what arrived before it */
+    /** Set when the body stopped arriving (a timeout, a dropped connection or `maxBodySize`): `html` is what arrived before it */
     partial?: true
     /** Statistics about the request */
     stats: {
