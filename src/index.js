@@ -20,6 +20,7 @@ const { extractSafe, isPdf } = require('./pdf')
 const { firstImage } = require('./pdf/first-image')
 const autoDomains = require('./auto-domains')
 const addHtml = require('./html')
+const markHidden = require('./mark-hidden')
 
 const REQ_TIMEOUT = 8000
 
@@ -236,6 +237,8 @@ const prerender = PCancelable.fn(
       const getPayload = browserless.evaluate(
         async (page, response) => {
           if (!response) throw new AbortError('empty response')
+
+          await markHidden(page)
 
           return {
             headers: response.headers(),
