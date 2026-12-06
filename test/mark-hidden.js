@@ -309,7 +309,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p s
 </script></body></html>`
 
 test('a shadow tree is not mapped onto light content with another shape', async t => {
-  const page = await withPage(t, unflattenedHost('<b>Slotted</b>'))
+  const page = await withPage(t, unflattenedHost('<p>Light</p><slot></slot><b>Extra</b>'))
   t.is(await markHidden(page), 0)
 })
 
