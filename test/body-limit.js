@@ -50,7 +50,7 @@ const runFileServer = (
 const fetchWithLimit = (url, opts) =>
   getHTML(String(url), { prerender: false, maxBodySize: MAX_BODY_SIZE, ...opts })
 
-test('a file whose content-length is over the limit is not read', async t => {
+test.serial('a file whose content-length is over the limit is not read', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'video/mp4' })
 
   const {
@@ -71,41 +71,50 @@ test('a file whose content-length is over the limit is not read', async t => {
 })
 
 for (const encoding of ['identity', 'Identity']) {
-  test(`a content-length under content-encoding ${encoding} counts decoded bytes`, async t => {
-    const { url, sent } = runFileServer(t, {
-      contentType: 'video/mp4',
-      headers: { 'content-encoding': encoding }
-    })
+  test.serial(
+    `a content-length under content-encoding ${encoding} counts decoded bytes`,
+    async t => {
+      const { url, sent } = runFileServer(t, {
+        contentType: 'video/mp4',
+        headers: { 'content-encoding': encoding }
+      })
 
-    const { statusCode } = await fetchWithLimit(await url, { maxBodySize: OVER_SOCKET_SLACK })
+      const { statusCode } = await fetchWithLimit(await url, { maxBodySize: OVER_SOCKET_SLACK })
 
-    t.is(statusCode, 200)
-    t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
-  })
+      t.is(statusCode, 200)
+      t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+    }
+  )
 }
 
-test('an html page whose content-length is over the limit answers no partial html', async t => {
-  const { url } = runFileServer(t, { contentType: 'text/html; charset=utf-8' })
+test.serial(
+  'an html page whose content-length is over the limit answers no partial html',
+  async t => {
+    const { url } = runFileServer(t, { contentType: 'text/html; charset=utf-8' })
 
-  const { statusCode, partial } = await fetchWithLimit(await url)
+    const { statusCode, partial } = await fetchWithLimit(await url)
 
-  t.is(statusCode, 200)
-  t.is(partial, undefined)
-})
+    t.is(statusCode, 200)
+    t.is(partial, undefined)
+  }
+)
 
-test('an html page over the limit in an unknown charset answers an empty document', async t => {
-  const { url } = runFileServer(t, {
-    contentType: 'text/html; charset=x-unknown-charset',
-    withLength: false
-  })
+test.serial(
+  'an html page over the limit in an unknown charset answers an empty document',
+  async t => {
+    const { url } = runFileServer(t, {
+      contentType: 'text/html; charset=x-unknown-charset',
+      withLength: false
+    })
 
-  const { statusCode, partial } = await fetchWithLimit(await url)
+    const { statusCode, partial } = await fetchWithLimit(await url)
 
-  t.is(statusCode, 200)
-  t.is(partial, undefined)
-})
+    t.is(statusCode, 200)
+    t.is(partial, undefined)
+  }
+)
 
-test('an html page of exactly the limit is read whole', async t => {
+test.serial('an html page of exactly the limit is read whole', async t => {
   const head = '<html><head><title>Exact</title></head><body>'
   const tail = '<p>last paragraph</p></body></html>'
   const page = Buffer.concat([
@@ -126,7 +135,7 @@ test('an html page of exactly the limit is read whole', async t => {
   t.true(html.includes('last paragraph'))
 })
 
-test('a file without content-length stops once the body passes the limit', async t => {
+test.serial('a file without content-length stops once the body passes the limit', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'video/mp4', withLength: false })
 
   const { headers, statusCode } = await fetchWithLimit(await url)
@@ -136,7 +145,7 @@ test('a file without content-length stops once the body passes the limit', async
   t.true(sent.bytes < MAX_BODY_SIZE + SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
 
-test('the limit counts decoded bytes, so a compressed page cannot pass it', async t => {
+test.serial('the limit counts decoded bytes, so a compressed page cannot pass it', async t => {
   const url = await runServer(t, (_, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8')
     res.setHeader('content-encoding', 'gzip')
@@ -153,7 +162,7 @@ test('the limit counts decoded bytes, so a compressed page cannot pass it', asyn
   t.true(html.length < MAX_BODY_SIZE * 2, `html is ${html.length} characters`)
 })
 
-test('an html page over the limit keeps what was read', async t => {
+test.serial('an html page over the limit keeps what was read', async t => {
   const head =
     '<!doctype html><html><head><title>Big table</title>' +
     '<meta property="og:description" content="Read before the limit"></head><body>'
@@ -172,7 +181,7 @@ test('an html page over the limit keeps what was read', async t => {
   t.true(html.includes('Read before the limit'))
 })
 
-test('an html page under the limit is read whole', async t => {
+test.serial('an html page under the limit is read whole', async t => {
   const url = await runServer(t, (_, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8')
     res.end('<html><head><title>Small</title></head><body>whole page</body></html>')
@@ -184,7 +193,7 @@ test('an html page under the limit is read whole', async t => {
   t.true(html.includes('whole page'))
 })
 
-test('a pdf over the body limit is still read, because it is converted', async t => {
+test.serial('a pdf over the body limit is still read, because it is converted', async t => {
   const { url, sent } = runFileServer(t, {
     contentType: 'application/pdf',
     size: MAX_BODY_SIZE * 2
@@ -196,7 +205,7 @@ test('a pdf over the body limit is still read, because it is converted', async t
   t.is(sent.bytes, MAX_BODY_SIZE * 2)
 })
 
-test('without maxBodySize the body is read whole, as before', async t => {
+test.serial('without maxBodySize the body is read whole, as before', async t => {
   const size = MAX_BODY_SIZE * 2
   const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream', size })
 
@@ -207,7 +216,7 @@ test('without maxBodySize the body is read whole, as before', async t => {
 })
 
 for (const limit of [Infinity, -Infinity, NaN]) {
-  test(`a limit of ${limit} reads the body whole`, async t => {
+  test.serial(`a limit of ${limit} reads the body whole`, async t => {
     const size = MAX_BODY_SIZE * 2
     const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream', size })
 
@@ -224,20 +233,23 @@ const failedBrowserless = () => ({
   }
 })
 
-test('an office document under prerender gets the body limit, since its fetch converts nothing', async t => {
-  const { url, sent } = runFileServer(t, { contentType: DOCX })
+test.serial(
+  'an office document under prerender gets the body limit, since its fetch converts nothing',
+  async t => {
+    const { url, sent } = runFileServer(t, { contentType: DOCX })
 
-  const { statusCode } = await getHTML(String(new URL('/download', await url)), {
-    prerender: true,
-    getBrowserless: async () => failedBrowserless(),
-    maxBodySize: MAX_BODY_SIZE
-  })
+    const { statusCode } = await getHTML(String(new URL('/download', await url)), {
+      prerender: true,
+      getBrowserless: async () => failedBrowserless(),
+      maxBodySize: MAX_BODY_SIZE
+    })
 
-  t.is(statusCode, 200)
-  t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
-})
+    t.is(statusCode, 200)
+    t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+  }
+)
 
-test('the fetch prerender runs alongside the browser is limited too', async t => {
+test.serial('the fetch prerender runs alongside the browser is limited too', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'video/mp4' })
 
   const { statusCode, headers, stats } = await getHTML(String(await url), {
@@ -252,7 +264,7 @@ test('the fetch prerender runs alongside the browser is limited too', async t =>
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
 
-test('a pdf over the document limit is not read', async t => {
+test.serial('a pdf over the document limit is not read', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'application/pdf' })
 
   const { statusCode, headers } = await fetchWithLimit(await url, {
@@ -287,7 +299,7 @@ const officeCases = [
 ]
 
 for (const { name, contentType, path, redirects } of officeCases) {
-  test(`${name} over the body limit is still read, because it is converted`, async t => {
+  test.serial(`${name} over the body limit is still read, because it is converted`, async t => {
     const size = MAX_BODY_SIZE * 2
     const { url, sent } = runFileServer(t, { contentType, size, redirects })
 
@@ -301,7 +313,7 @@ for (const { name, contentType, path, redirects } of officeCases) {
   })
 }
 
-test('an office document with the default pandoc gets the document limit', async t => {
+test.serial('an office document with the default pandoc gets the document limit', async t => {
   const size = MAX_BODY_SIZE * 2
   const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream', size })
 
@@ -311,32 +323,38 @@ test('an office document with the default pandoc gets the document limit', async
   t.is(sent.bytes, size)
 })
 
-test('an office document with pandoc turned off gets the body limit, since it is not converted', async t => {
-  const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream' })
+test.serial(
+  'an office document with pandoc turned off gets the body limit, since it is not converted',
+  async t => {
+    const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream' })
 
-  const { statusCode } = await fetchWithLimit(new URL('/notes.docx', await url), {
-    pandoc: false
-  })
+    const { statusCode } = await fetchWithLimit(new URL('/notes.docx', await url), {
+      pandoc: false
+    })
 
-  t.is(statusCode, 200)
-  t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
-})
+    t.is(statusCode, 200)
+    t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+  }
+)
 
-test('an html page at an office extension gets the body limit, since it is a page', async t => {
-  const { url, sent } = runFileServer(t, {
-    contentType: 'text/html; charset=utf-8',
-    withLength: false
-  })
+test.serial(
+  'an html page at an office extension gets the body limit, since it is a page',
+  async t => {
+    const { url, sent } = runFileServer(t, {
+      contentType: 'text/html; charset=utf-8',
+      withLength: false
+    })
 
-  const { partial } = await fetchWithLimit(new URL('/notes.docx', await url), {
-    pandoc: convertedPandoc
-  })
+    const { partial } = await fetchWithLimit(new URL('/notes.docx', await url), {
+      pandoc: convertedPandoc
+    })
 
-  t.true(partial)
-  t.true(sent.bytes < MAX_BODY_SIZE + SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
-})
+    t.true(partial)
+    t.true(sent.bytes < MAX_BODY_SIZE + SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+  }
+)
 
-test('an office document over the document limit is not read', async t => {
+test.serial('an office document over the document limit is not read', async t => {
   const { url, sent } = runFileServer(t, {
     contentType: 'application/octet-stream',
     withLength: false
@@ -351,7 +369,7 @@ test('an office document over the document limit is not read', async t => {
   t.true(sent.bytes < MAX_BODY_SIZE * 2 + SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
 
-test('a compressed page is measured decoded, not by its content-length', async t => {
+test.serial('a compressed page is measured decoded, not by its content-length', async t => {
   const head = '<html><head><title>Dense</title></head><body>'
   const tail = '<p>last paragraph</p></body></html>'
   const page = Buffer.concat([
