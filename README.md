@@ -90,6 +90,24 @@ The time, in milliseconds from the start of the fetch, that a PDF or office docu
 
 A caller that keeps the fetch short to retry a blocked page elsewhere can still let a document convert: a 151MB scanned PDF of 688 pages downloads in 2.7s and takes mutool 6.3s, more than a 9.5s fetch timeout leaves.
 
+##### maxBodySize
+
+Type: `number`<br>
+Default: no limit
+
+The most bytes, after decompression, read from a response that is not a PDF or office document. A response whose `content-length` is over it is not read at all, unless it is compressed, since `content-length` then counts compressed bytes. Any other response stops once its decoded body passes the limit.
+
+A response over the limit still answers its `url`, `statusCode` and `headers`. An HTML page keeps what was read before the limit, with `partial: true`. Anything else answers an empty `html`. The `afterResponse` hooks in `gotOpts` do not run for it, because the body never finishes.
+
+Without it, a URL that answers a large file (a video, an archive) is held whole in memory: a 300MB `video/mp4` peaked at 362MB of RSS. With a 32MB limit it peaked at 0MB when the response had a `content-length`, and at 71MB when it did not.
+
+##### maxDocumentSize
+
+Type: `number`<br>
+Default: no limit
+
+The same limit as [maxBodySize](#maxbodysize), for a PDF or office document, which html-get converts and so reads whole. A response is a document when its `content-type` is `application/pdf` or an office type, or when its URL ends in an office extension. Those are labels the server or the URL chooses, so without this limit anyone can make html-get read a file of any size by sending it as `application/pdf` or by adding `.docx` to its URL. A document over the limit answers an empty `html` and is not converted.
+
 ##### encoding
 
 Type: `string`
