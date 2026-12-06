@@ -53,7 +53,7 @@ const markHiddenInPage = options => {
     return visibility !== 'visible' && hasVisibleDescendant(element)
   }
 
-  const rendersAsOneBox = element =>
+  const isMarkedAsAWhole = element =>
     element.namespaceURI !== HTML_NAMESPACE || element.tagName === 'SELECT'
 
   const hidden = []
@@ -64,7 +64,7 @@ const markHiddenInPage = options => {
       hidden.push(element)
       return NodeFilter.FILTER_REJECT
     }
-    return rendersAsOneBox(element) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
+    return isMarkedAsAWhole(element) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
   }
 
   document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT, { acceptNode: decide }).nextNode()
