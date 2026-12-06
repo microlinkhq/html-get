@@ -7,10 +7,13 @@ const { getBrowserContext, runServer, test } = require('./helpers')
 const getHTML = require('..')
 const markHidden = require('../src/mark-hidden')
 
-const serve = (t, body, head = '') =>
+const toDocument = (body, head = '') =>
+  `<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`
+
+const serve = (t, body, head) =>
   runServer(t, (_, res) => {
     res.setHeader('content-type', 'text/html')
-    res.end(`<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`)
+    res.end(toDocument(body, head))
   })
 
 const prerender = async (t, body, head) => {
@@ -34,11 +37,8 @@ const withPage = async (t, html) => {
   return page
 }
 
-const mark = async (t, body, head = '') => {
-  const page = await withPage(
-    t,
-    `<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`
-  )
+const mark = async (t, body, head) => {
+  const page = await withPage(t, toDocument(body, head))
   await markHidden(page)
   return cheerio.load(await page.content())
 }
@@ -274,7 +274,7 @@ test('fetch mode returns the html as served', async t => {
 })
 
 test('a document without a body marks nothing', async t => {
-  const page = await withPage(t, '<!DOCTYPE html><html><body><p>x</p></body></html>')
+  const page = await withPage(t, toDocument('<p>x</p>'))
   await page.evaluate(() => document.body.remove())
   t.is(await markHidden(page), 0)
 })
@@ -282,7 +282,9 @@ test('a document without a body marks nothing', async t => {
 test('the number of marked elements is returned', async t => {
   const page = await withPage(
     t,
-    `<!DOCTYPE html><html><body>${ARTICLE}<div style="display:none">a</div><div style="display:none">b</div><div style="visibility:hidden">c<b style="visibility:visible">d</b>e</div></body></html>`
+    toDocument(
+      `${ARTICLE}<div style="display:none">a</div><div style="display:none">b</div><div style="visibility:hidden">c<b style="visibility:visible">d</b>e</div>`
+    )
   )
   t.is(await markHidden(page), 4)
 })
@@ -302,10 +304,7 @@ test('nested visibility hidden wrappers are scanned once', async t => {
   const depth = 100
   let html = '<p id="leaf" style="visibility:visible">Shown text</p>'
   for (let level = 0; level < depth; level++) html = `<div><span>x</span>${html}</div>`
-  const page = await withPage(
-    t,
-    `<!DOCTYPE html><html><body><div style="visibility:hidden">${html}</div></body></html>`
-  )
+  const page = await withPage(t, toDocument(`<div style="visibility:hidden">${html}</div>`))
   await countVisibilityChecks(page)
   t.is(await markHidden(page), depth)
   const elements = await page.evaluate(() => document.body.querySelectorAll('*').length)
@@ -316,19 +315,17 @@ test('nested visibility hidden wrappers are scanned once', async t => {
 test('a display none subtree is not scanned', async t => {
   const page = await withPage(
     t,
-    `<!DOCTYPE html><html><body><div style="display:none">${'<p>x</p>'.repeat(
-      100
-    )}</div></body></html>`
+    toDocument(`<div style="display:none">${'<p>x</p>'.repeat(100)}</div>`)
   )
   await countVisibilityChecks(page)
   t.is(await markHidden(page), 1)
   t.is(await page.evaluate(() => window.visibilityChecks), 2)
 })
 
-const unflattenedHost =
-  light => `<!DOCTYPE html><html><body>${ARTICLE}<div id="host">${light}</div><script>
+const unflattenedHost = light =>
+  toDocument(`${ARTICLE}<div id="host">${light}</div><script>
 document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p style="display:none">Shadow hidden</p><slot></slot>'
-</script></body></html>`
+</script>`)
 
 test('a shadow tree is not mapped onto light content with another shape', async t => {
   const page = await withPage(t, unflattenedHost('<p>Light</p><slot></slot><b>Extra</b>'))
@@ -343,9 +340,9 @@ test('a shadow tree is not mapped onto light content with other tags', async t =
 test('text slotted from an unflattened visibility hidden host is not wrapped', async t => {
   const page = await withPage(
     t,
-    `<!DOCTYPE html><html><body>${ARTICLE}<div id="host" style="visibility:hidden">Slotted text</div><script>
+    toDocument(`${ARTICLE}<div id="host" style="visibility:hidden">Slotted text</div><script>
 document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p style="visibility:visible"><slot></slot></p>'
-</script></body></html>`
+</script>`)
   )
   t.is(await markHidden(page), 0)
 })
