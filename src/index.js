@@ -65,62 +65,55 @@ const recordHtmlBody = req => {
   return () => Buffer.concat(chunks)
 }
 
-const isConvertedDocument = (res, url) => {
-  const contentType = getContentType(res.headers)
-  return (
-    contentType === 'application/pdf' ||
-    Boolean(getOfficeFormat({ contentType, url: [res.url, url] }))
-  )
-}
-
 const isEncoded = headers => {
   const encoding = headers['content-encoding']
-  return Boolean(encoding) && encoding !== 'identity'
+  return Boolean(encoding) && encoding.toLowerCase() !== 'identity'
 }
 
-const sizeLimitOf = (res, url, { maxBodySize, maxDocumentSize }) =>
-  isConvertedDocument(res, url) ? maxDocumentSize : maxBodySize
+const officeSizeLimit = async (pandoc, { maxBodySize, maxDocumentSize }) =>
+  (await resolvePandoc(pandoc)) ? maxDocumentSize : maxBodySize
+
+const sizeLimitOf = (res, url, { pandoc, ...limits }) => {
+  const contentType = getContentType(res.headers)
+  if (contentType === 'application/pdf') return limits.maxDocumentSize
+  const isOffice = Boolean(getOfficeFormat({ contentType, url: [res.url, url] }))
+  return isOffice ? officeSizeLimit(pandoc, limits) : limits.maxBodySize
+}
 
 const limitBody = (req, url, limits) => {
   const limit = { response: undefined }
-  if (!Number.isFinite(limits.maxBodySize) && !Number.isFinite(limits.maxDocumentSize)) return limit
   const stop = res => {
-    if (limit.response) return
     limit.response = res
     req.cancel()
   }
-  req.on('request', () => {
-    limit.response = undefined
-  })
   req.on('response', res => {
-    const maxSize = sizeLimitOf(res, url, limits)
-    if (!Number.isFinite(maxSize)) return
-    if (!isEncoded(res.headers) && getContentLength(res.headers) > maxSize) return stop(res)
     let received = 0
+    let maxSize
+    const enforce = size => {
+      maxSize = size
+      const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
+      if (received > maxSize || announced > maxSize) stop(res)
+    }
     res.on('data', chunk => {
       received += chunk.length
       if (received > maxSize) stop(res)
     })
+    const size = sizeLimitOf(res, url, limits)
+    if (size instanceof Promise) size.then(enforce)
+    else enforce(size)
   })
   return limit
 }
 
-const readLimitedBody = async (res, readHtmlBody, toEncode) =>
-  resolvesWithHtml(res)
-    ? { html: await toEncode(readHtmlBody(), res.headers['content-type']), partial: true }
-    : { html: '' }
-
 const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
 
-const readCutHtml = async (error, readHtmlBody, toEncode) => {
-  if (!isBodyCut(error)) return
-  const body = readHtmlBody()
+const encodeReadHtml = async (body, res, toEncode) => {
   if (body.length === 0) return
   try {
-    return await toEncode(body, error.response.headers['content-type'])
+    return await toEncode(body, res.headers['content-type'])
   } catch (encodeError) {
     debug('fetch:partial:error', {
-      url: error.response.url,
+      url: res.url,
       message: encodeError?.message || encodeError
     })
   }
@@ -186,7 +179,7 @@ const fetch = PCancelable.fn(
     const redirects = []
     req.on('redirect', res => redirects.push({ statusCode: res.statusCode, url: res.url }))
     const readHtmlBody = recordHtmlBody(req)
-    const bodyLimit = limitBody(req, url, { maxBodySize, maxDocumentSize })
+    const bodyLimit = limitBody(req, url, { maxBodySize, maxDocumentSize, pandoc })
 
     try {
       const res = await req
@@ -276,29 +269,26 @@ const fetch = PCancelable.fn(
       }
     } catch (error) {
       const limited = bodyLimit.response
-      if (limited) {
-        debug('fetch:limit', { url, maxBodySize, maxDocumentSize, reflect })
-        return {
-          url: limited.url,
-          headers: limited.headers,
-          statusCode: limited.statusCode,
-          ...(await readLimitedBody(limited, readHtmlBody, toEncode)),
-          mode: 'fetch',
-          redirects
-        }
-      }
-      debug('fetch:error', { url, message: error.message || error, reflect })
+      const response = limited || error.response
+      debug(limited ? 'fetch:limit' : 'fetch:error', {
+        url,
+        message: error.message || error,
+        reflect
+      })
       const answer = {
-        url: error.response ? error.response.url : url,
-        headers: error.response ? error.response.headers : {},
-        statusCode: error.response ? error.response.statusCode : undefined
+        url: response ? response.url : url,
+        headers: response ? response.headers : {},
+        statusCode: response ? response.statusCode : undefined
       }
-      const cutHtml = await readCutHtml(error, readHtmlBody, toEncode)
-      if (cutHtml) {
-        debug('fetch:partial', { url, bytes: Buffer.byteLength(cutHtml), reflect })
-        return { ...answer, html: cutHtml, partial: true, mode: 'fetch', redirects }
+      const readHtml =
+        limited || isBodyCut(error)
+          ? await encodeReadHtml(readHtmlBody(), response, toEncode)
+          : undefined
+      if (readHtml) {
+        debug('fetch:partial', { url, bytes: Buffer.byteLength(readHtml), reflect })
+        return { ...answer, html: readHtml, partial: true, mode: 'fetch', redirects }
       }
-      return reflect
+      return reflect && !limited
         ? { isRejected: true, error, ...answer }
         : { ...answer, html: '', mode: 'fetch', redirects }
     } finally {

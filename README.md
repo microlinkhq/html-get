@@ -97,7 +97,7 @@ Default: no limit
 
 The most bytes, after decompression, read from a response that is not a PDF or office document. A response whose `content-length` is over it is not read at all, unless it is compressed, since `content-length` then counts compressed bytes. Any other response stops once its decoded body passes the limit.
 
-A response over the limit still answers its `url`, `statusCode` and `headers`. An HTML page keeps what was read before the limit, with `partial: true`. Anything else answers an empty `html`. The `afterResponse` hooks in `gotOpts` do not run for it, because the body never finishes.
+A response over the limit still answers its `url`, `statusCode` and `headers`. An HTML page keeps what was read before the limit, with `partial: true`. An HTML page with nothing read, or in a charset that cannot be decoded, and anything else answer an empty `html`. The `afterResponse` hooks in `gotOpts` do not run for it, because the body never finishes.
 
 Without it, a URL that answers a large file (a video, an archive) is held whole in memory: a 300MB `video/mp4` peaked at 362MB of RSS. With a 32MB limit it peaked at 0MB when the response had a `content-length`, and at 71MB when it did not.
 
@@ -106,7 +106,7 @@ Without it, a URL that answers a large file (a video, an archive) is held whole 
 Type: `number`<br>
 Default: no limit
 
-The same limit as [maxBodySize](#maxbodysize), for a PDF or office document, which html-get converts and so reads whole. A response is a document when its `content-type` is `application/pdf` or an office type, or when its URL ends in an office extension. Those are labels the server or the URL chooses, so without this limit anyone can make html-get read a file of any size by sending it as `application/pdf` or by adding `.docx` to its URL. A document over the limit answers an empty `html` and is not converted.
+The same limit as [maxBodySize](#maxbodysize), for a PDF or office document, which html-get converts and so reads whole. A response is a document when its `content-type` is `application/pdf`, or when its `content-type` is an office type or its URL ends in an office extension and [pandoc](#pandoc) is there to convert it. An office file without pandoc is read as a page, so it gets `maxBodySize`. Those are labels the server or the URL chooses, so without this limit anyone can make html-get read a file of any size by sending it as `application/pdf` or by adding `.docx` to its URL. A document over the limit answers an empty `html` and is not converted.
 
 ##### encoding
 

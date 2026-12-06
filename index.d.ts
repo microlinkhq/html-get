@@ -60,7 +60,7 @@ declare namespace htmlGet {
     getBrowserless?: () => Promise<any>
     /** Most bytes, after decompression, read from a response that is not a PDF or office document; unlimited when not finite */
     maxBodySize?: number
-    /** Most bytes, after decompression, read from a PDF or office document (by content-type or URL extension); unlimited when not finite */
+    /** Most bytes, after decompression, read from a PDF, or an office document pandoc converts (by content-type or URL extension); unlimited when not finite */
     maxDocumentSize?: number
     /** Function to determine the mode ('fetch' or 'prerender') */
     getMode?: (url: string, options: { prerender: boolean | 'auto' }) => 'fetch' | 'prerender'

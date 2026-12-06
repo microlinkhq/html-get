@@ -47,6 +47,8 @@ getHTML('https://example.com', { maxBodySize: 32 * 1024 * 1024, maxDocumentSize:
 
 // @ts-expect-error maxBodySize is a number of bytes
 getHTML('https://example.com', { maxBodySize: '32MB' })
+// @ts-expect-error maxDocumentSize is a number of bytes
+getHTML('https://example.com', { maxDocumentSize: '256MB' })
 
 // @ts-expect-error documentTimeout is a number of milliseconds
 getHTML('https://example.com', { documentTimeout: '60s' })

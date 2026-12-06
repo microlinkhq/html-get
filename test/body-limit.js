@@ -10,6 +10,9 @@ const MAX_BODY_SIZE = 4 * MB
 const FILE_SIZE = 300 * MB
 const CHUNK = Buffer.alloc(64 * 1024, 'm')
 const SOCKET_SLACK = 16 * MB
+const OVER_SOCKET_SLACK = 2 * SOCKET_SLACK
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+const convertedPandoc = async () => '<p>converted office document</p>'
 
 const streamFile = (res, size, sent) => {
   let written = 0
@@ -25,11 +28,20 @@ const streamFile = (res, size, sent) => {
   writeMore()
 }
 
-const runFileServer = (t, { contentType, size = FILE_SIZE, withLength = true }) => {
+const runFileServer = (
+  t,
+  { contentType, size = FILE_SIZE, withLength = true, headers = {}, redirects = {} }
+) => {
   const sent = { bytes: 0 }
-  const url = runServer(t, (_, res) => {
+  const url = runServer(t, (req, res) => {
+    const location = redirects[req.url]
+    if (location) {
+      res.writeHead(302, { location })
+      return res.end()
+    }
     res.setHeader('content-type', contentType)
     if (withLength) res.setHeader('content-length', size)
+    for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
     streamFile(res, size, sent)
   })
   return { url, sent }
@@ -41,14 +53,77 @@ const fetchWithLimit = (url, opts) =>
 test('a file whose content-length is over the limit is not read', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'video/mp4' })
 
-  const { headers, statusCode, url: answeredUrl, stats } = await fetchWithLimit(await url)
+  const {
+    headers,
+    statusCode,
+    partial,
+    url: answeredUrl,
+    stats
+  } = await fetchWithLimit(await url, { maxBodySize: OVER_SOCKET_SLACK })
 
   t.is(stats.mode, 'fetch')
   t.is(statusCode, 200)
+  t.is(partial, undefined)
   t.is(headers['content-type'], 'video/mp4')
   t.is(Number(headers['content-length']), FILE_SIZE)
   t.is(answeredUrl, String(await url))
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+})
+
+for (const encoding of ['identity', 'Identity']) {
+  test(`a content-length under content-encoding ${encoding} counts decoded bytes`, async t => {
+    const { url, sent } = runFileServer(t, {
+      contentType: 'video/mp4',
+      headers: { 'content-encoding': encoding }
+    })
+
+    const { statusCode } = await fetchWithLimit(await url, { maxBodySize: OVER_SOCKET_SLACK })
+
+    t.is(statusCode, 200)
+    t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+  })
+}
+
+test('an html page whose content-length is over the limit answers no partial html', async t => {
+  const { url } = runFileServer(t, { contentType: 'text/html; charset=utf-8' })
+
+  const { statusCode, partial } = await fetchWithLimit(await url)
+
+  t.is(statusCode, 200)
+  t.is(partial, undefined)
+})
+
+test('an html page over the limit in an unknown charset answers an empty document', async t => {
+  const { url } = runFileServer(t, {
+    contentType: 'text/html; charset=x-unknown-charset',
+    withLength: false
+  })
+
+  const { statusCode, partial } = await fetchWithLimit(await url)
+
+  t.is(statusCode, 200)
+  t.is(partial, undefined)
+})
+
+test('an html page of exactly the limit is read whole', async t => {
+  const head = '<html><head><title>Exact</title></head><body>'
+  const tail = '<p>last paragraph</p></body></html>'
+  const page = Buffer.concat([
+    Buffer.from(head),
+    Buffer.alloc(MAX_BODY_SIZE - head.length - tail.length, 'a'),
+    Buffer.from(tail)
+  ])
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.setHeader('content-length', page.length)
+    res.end(page)
+  })
+
+  t.is(page.length, MAX_BODY_SIZE)
+  const { html, partial } = await fetchWithLimit(url)
+
+  t.is(partial, undefined)
+  t.true(html.includes('last paragraph'))
 })
 
 test('a file without content-length stops once the body passes the limit', async t => {
@@ -163,14 +238,61 @@ test('a pdf over the document limit is not read', async t => {
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
 
-test('an office extension in the url gets the document limit, not none', async t => {
+const officeCases = [
+  {
+    name: 'an office extension in the url',
+    contentType: 'application/octet-stream',
+    path: '/notes.docx'
+  },
+  { name: 'an office content-type', contentType: DOCX, path: '/notes' },
+  {
+    name: 'an office extension in the url that redirects',
+    contentType: 'application/octet-stream',
+    path: '/notes.docx',
+    redirects: { '/notes.docx': '/download' }
+  },
+  {
+    name: 'a redirect to an office extension',
+    contentType: 'application/octet-stream',
+    path: '/download',
+    redirects: { '/download': '/notes.docx' }
+  }
+]
+
+for (const { name, contentType, path, redirects } of officeCases) {
+  test(`${name} over the body limit is still read, because it is converted`, async t => {
+    const size = MAX_BODY_SIZE * 2
+    const { url, sent } = runFileServer(t, { contentType, size, redirects })
+
+    const { html, statusCode } = await fetchWithLimit(new URL(path, await url), {
+      pandoc: convertedPandoc
+    })
+
+    t.is(statusCode, 200)
+    t.is(sent.bytes, size)
+    t.true(html.includes('converted office document'))
+  })
+}
+
+test('an office document without pandoc gets the body limit, since it is not converted', async t => {
+  const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream' })
+
+  const { statusCode } = await fetchWithLimit(new URL('/notes.docx', await url), {
+    pandoc: false
+  })
+
+  t.is(statusCode, 200)
+  t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+})
+
+test('an office document over the document limit is not read', async t => {
   const { url, sent } = runFileServer(t, {
     contentType: 'application/octet-stream',
     withLength: false
   })
 
   const { statusCode } = await fetchWithLimit(new URL('/notes.docx', await url), {
-    pandoc: false,
+    pandoc: convertedPandoc,
     maxDocumentSize: MAX_BODY_SIZE * 2
   })
 
