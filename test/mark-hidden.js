@@ -26,6 +26,14 @@ const prerender = async (t, body, head) => {
 
 const isHidden = ($, selector) => $(selector).attr('hidden') !== undefined
 
+const withPage = async (t, html) => {
+  const browserless = await getBrowserContext(t)
+  const page = await browserless.page()
+  t.teardown(() => page.close())
+  await page.setContent(html)
+  return page
+}
+
 const ARTICLE = '<main><h1>Title</h1><p id="content">The article everyone came to read.</p></main>'
 
 test('an element hidden with an inline style is marked hidden', async t => {
@@ -89,6 +97,25 @@ test('a display contents wrapper is walked into, not marked', async t => {
   t.true(isHidden($, '#banner'))
 })
 
+test('a visibility hidden element with a visible descendant is walked into, not marked', async t => {
+  const $ = await prerender(
+    t,
+    `${ARTICLE}<div id="parent" style="visibility:hidden">Hidden text<p id="shown" style="visibility:visible">Shown text</p><p id="note">Hidden note</p></div>`
+  )
+  t.false(isHidden($, '#parent'))
+  t.false(isHidden($, '#shown'))
+  t.true(isHidden($, '#note'))
+})
+
+test('a transparent element is marked even when a descendant sets visibility visible', async t => {
+  const $ = await prerender(
+    t,
+    `${ARTICLE}<div id="banner" style="opacity:0;visibility:hidden"><p id="notice" style="visibility:visible">We use cookies.</p></div>`
+  )
+  t.true(isHidden($, '#banner'))
+  t.false(isHidden($, '#notice'))
+})
+
 test('visible content is left untouched', async t => {
   const $ = await prerender(t, ARTICLE)
   t.is($('[hidden]').length, 0)
@@ -107,9 +134,14 @@ test('nothing is marked when the body itself is hidden', async t => {
 test('elements that are never rendered are not marked', async t => {
   const $ = await prerender(
     t,
-    `${ARTICLE}<template id="tpl"><p>row</p></template><noscript id="ns">Enable JavaScript</noscript><script id="code">window.ready = true</script><style id="css">p { color: black }</style>`
+    `${ARTICLE}<map name="m"><area id="area" href="/"></map><base id="base" href="/"><basefont id="basefont"><datalist id="datalist"><option>a</option></datalist><link id="link" rel="author" href="/"><meta id="meta" itemprop="x" content="y"><noembed id="noembed">noembed</noembed><noframes id="noframes">noframes</noframes><noscript id="noscript">Enable JavaScript</noscript><object><param id="param" name="a" value="b"></object><ruby>漢<rp id="rp">(</rp><rt>kan</rt><rp>)</rp></ruby><script id="script">window.ready = true</script><video><source id="source" src="/a.mp4"><track id="track" src="/a.vtt"></video><style id="style">p { color: black }</style><template id="template"><p>row</p></template><title id="title">Title</title>`
   )
-  t.is($('[hidden]').length, 0)
+  t.deepEqual(
+    $('[hidden]')
+      .map((_, element) => element.tagName)
+      .get(),
+    []
+  )
 })
 
 test('options inside a visible select are not marked', async t => {
@@ -139,11 +171,25 @@ test('fetch mode returns the html as served', async t => {
   t.false(isHidden(cheerio.load(html), '#banner'))
 })
 
+test('a document without a body marks nothing', async t => {
+  const page = await withPage(t, '<!DOCTYPE html><html><body><p>x</p></body></html>')
+  await page.evaluate(() => document.body.remove())
+  t.is(await markHidden(page), 0)
+})
+
+test('the number of marked elements is returned', async t => {
+  const page = await withPage(
+    t,
+    `<!DOCTYPE html><html><body>${ARTICLE}<div style="display:none">a</div><div style="display:none">b</div></body></html>`
+  )
+  t.is(await markHidden(page), 2)
+})
+
 test('a page that cannot be evaluated keeps its html', async t => {
   const page = {
     evaluate: async () => {
       throw new Error('Execution context was destroyed')
     }
   }
-  await t.notThrowsAsync(() => markHidden(page))
+  t.is(await markHidden(page), undefined)
 })
