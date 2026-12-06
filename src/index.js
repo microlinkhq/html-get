@@ -67,7 +67,7 @@ const recordHtmlBody = req => {
 const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
 
 const readCutHtml = async (error, readHtmlBody, toEncode) => {
-  if (!isBodyCut(error) || !error.response) return
+  if (!isBodyCut(error)) return
   const body = readHtmlBody()
   if (body.length === 0) return
   try {
