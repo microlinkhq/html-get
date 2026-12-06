@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.28.2 (2026-12-06)
+
+
+### Bug Fixes
+
+* **fetch:** keep the html read before a stalled body times out ([#323](https://github.com/microlinkhq/html-get/issues/323)) ([2aec9f4](https://github.com/microlinkhq/html-get/commit/2aec9f48f7de87c06a38ebad6315759e9a7106e5))
+
 ### 2.28.1 (2026-12-03)
 
 
