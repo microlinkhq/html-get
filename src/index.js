@@ -81,9 +81,9 @@ const sizeLimitOf = (res, url, { pandoc, ...limits }) => {
 }
 
 const limitBody = (req, url, limits) => {
-  const limit = { response: undefined }
-  const stop = res => {
-    limit.response = res
+  const limit = { reached: false }
+  const stop = () => {
+    limit.reached = true
     req.cancel()
   }
   req.on('response', res => {
@@ -92,11 +92,11 @@ const limitBody = (req, url, limits) => {
     const enforce = size => {
       maxSize = size
       const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
-      if (received > maxSize || announced > maxSize) stop(res)
+      if (received > maxSize || announced > maxSize) stop()
     }
     res.on('data', chunk => {
       received += chunk.length
-      if (received > maxSize) stop(res)
+      if (received > maxSize) stop()
     })
     const size = sizeLimitOf(res, url, limits)
     if (size instanceof Promise) size.then(enforce)
@@ -268,8 +268,8 @@ const fetch = PCancelable.fn(
         redirects
       }
     } catch (error) {
-      const limited = bodyLimit.response
-      const response = limited || error.response
+      const limited = bodyLimit.reached
+      const response = error.response
       debug(limited ? 'fetch:limit' : 'fetch:error', {
         url,
         message: error.message || error,

@@ -11,6 +11,7 @@ const FILE_SIZE = 300 * MB
 const CHUNK = Buffer.alloc(64 * 1024, 'm')
 const SOCKET_SLACK = 16 * MB
 const OVER_SOCKET_SLACK = 2 * SOCKET_SLACK
+const STALL_TIMEOUT = 4000
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const convertedPandoc = async () => '<p>converted office document</p>'
 
@@ -214,15 +215,33 @@ test('the fetch prerender runs alongside the browser is limited too', async t =>
     }
   })
 
-  const { statusCode, headers } = await getHTML(String(await url), {
+  const { statusCode, headers, stats } = await getHTML(String(await url), {
     prerender: true,
     getBrowserless: async () => failedBrowserless(),
     maxBodySize: MAX_BODY_SIZE
   })
 
+  t.is(stats.mode, 'fetch')
   t.is(statusCode, 200)
   t.is(headers['content-type'], 'video/mp4')
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
+})
+
+test('an office document stops on the bytes that arrived before pandoc was resolved', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' })
+    res.write(CHUNK)
+  })
+  const startedAt = Date.now()
+
+  const { statusCode } = await fetchWithLimit(new URL('/notes.docx', url), {
+    pandoc: convertedPandoc,
+    maxDocumentSize: CHUNK.length / 2,
+    gotOpts: { timeout: STALL_TIMEOUT }
+  })
+
+  t.is(statusCode, 200)
+  t.true(Date.now() - startedAt < STALL_TIMEOUT / 2, 'the fetch waited for more bytes')
 })
 
 test('a pdf over the document limit is not read', async t => {
