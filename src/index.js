@@ -9,6 +9,7 @@ const PCancelable = require('p-cancelable')
 const { AbortError } = require('p-retry')
 const htmlEncode = require('html-encode')
 const got = require('@kikobeats/got')
+const { isResponseOk } = require('@kikobeats/got/dist/source/core/utils/is-response-ok')
 const crypto = require('crypto')
 const $ = require('tinyspawn')
 const path = require('path')
@@ -45,11 +46,16 @@ const inheritRequestFragment = (options, response) => {
 
 const HTML_DOCUMENT_TYPES = ['text/html', 'application/xhtml+xml']
 
+const resolvesWithBody = res => isResponseOk(res) || !res.request.options.throwHttpErrors
+
+const isHtmlDocument = res =>
+  HTML_DOCUMENT_TYPES.includes(getContentType(res.headers)) && resolvesWithBody(res)
+
 const recordHtmlBody = req => {
   let chunks = []
   req.on('response', res => {
     chunks = []
-    if (HTML_DOCUMENT_TYPES.includes(getContentType(res.headers))) {
+    if (isHtmlDocument(res)) {
       res.on('data', chunk => chunks.push(chunk))
     }
   })

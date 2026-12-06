@@ -180,3 +180,33 @@ test('a retry that stalls before its headers drops the html of the attempt befor
   t.false('partial' in result)
   t.false(result.html.includes('The head arrived before the stall'))
 })
+
+const runStalledErrorServer = t =>
+  runServer(t, (_, res) => {
+    res.statusCode = 404
+    res.setHeader('content-type', 'text/html')
+    res.write(HEAD)
+  })
+
+test('fetch drops the html of a stalled http error, as it does for a complete one', async t => {
+  const url = await runStalledErrorServer(t)
+
+  const result = await fetchWithRetries(url, 0)
+
+  t.is(result.statusCode, 404)
+  t.false('partial' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
+
+test('fetch keeps the html of a stalled http error when got does not throw on it', async t => {
+  const url = await runStalledErrorServer(t)
+
+  const { html, statusCode, partial } = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 }, throwHttpErrors: false }
+  })
+
+  t.is(statusCode, 404)
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+})
