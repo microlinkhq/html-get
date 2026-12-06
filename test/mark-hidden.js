@@ -205,7 +205,7 @@ customElements.define('x-card', class extends HTMLElement {
   connectedCallback () {
     if (this.shadowRoot) return
     this.attachShadow({ mode: 'open' }).innerHTML =
-      '<div class="card"><p class="shown">Shadow text</p><p class="gone" style="display:none">Shadow hidden</p>' +
+      'Card title<div class="card"><p class="shown">Shadow text</p><p class="gone" style="display:none">Shadow hidden</p>' +
       '<div class="veil" style="visibility:hidden">Veil text<span class="peek" style="visibility:visible">Peek</span></div><slot></slot></div>'
   }
 })
@@ -230,6 +230,7 @@ test('visible shadow content is not marked and hidden shadow content is', async 
     `${ARTICLE}<x-card><b id="slotted">Slotted text</b></x-card>`,
     SHADOW_CARD
   )
+  t.is($('x-card').contents().first().text(), 'Card title')
   t.is($('x-card .shown').text(), 'Shadow text')
   t.false(isHidden($, 'x-card .card'))
   t.false(isHidden($, 'x-card .shown'))
@@ -286,15 +287,8 @@ test('the number of marked elements is returned', async t => {
   t.is(await markHidden(page), 4)
 })
 
-test('nested visibility hidden wrappers are scanned once', async t => {
-  const depth = 100
-  let html = '<p id="leaf" style="visibility:visible">Shown text</p>'
-  for (let level = 0; level < depth; level++) html = `<div><span>x</span>${html}</div>`
-  const page = await withPage(
-    t,
-    `<!DOCTYPE html><html><body><div style="visibility:hidden">${html}</div></body></html>`
-  )
-  await page.evaluate(() => {
+const countVisibilityChecks = page =>
+  page.evaluate(() => {
     const { prototype } = window.Element
     const { checkVisibility } = prototype
     window.visibilityChecks = 0
@@ -303,10 +297,32 @@ test('nested visibility hidden wrappers are scanned once', async t => {
       return checkVisibility.apply(this, args)
     }
   })
+
+test('nested visibility hidden wrappers are scanned once', async t => {
+  const depth = 100
+  let html = '<p id="leaf" style="visibility:visible">Shown text</p>'
+  for (let level = 0; level < depth; level++) html = `<div><span>x</span>${html}</div>`
+  const page = await withPage(
+    t,
+    `<!DOCTYPE html><html><body><div style="visibility:hidden">${html}</div></body></html>`
+  )
+  await countVisibilityChecks(page)
   t.is(await markHidden(page), depth)
   const elements = await page.evaluate(() => document.body.querySelectorAll('*').length)
   const checks = await page.evaluate(() => window.visibilityChecks)
   t.true(checks <= 3 * elements, `${checks} checks for ${elements} elements`)
+})
+
+test('a display none subtree is not scanned', async t => {
+  const page = await withPage(
+    t,
+    `<!DOCTYPE html><html><body><div style="display:none">${'<p>x</p>'.repeat(
+      100
+    )}</div></body></html>`
+  )
+  await countVisibilityChecks(page)
+  t.is(await markHidden(page), 1)
+  t.is(await page.evaluate(() => window.visibilityChecks), 2)
 })
 
 const unflattenedHost =
