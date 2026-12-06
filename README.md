@@ -90,6 +90,24 @@ The time, in milliseconds from the start of the fetch, that a PDF or office docu
 
 A caller that keeps the fetch short to retry a blocked page elsewhere can still let a document convert: a 151MB scanned PDF of 688 pages downloads in 2.7s and takes mutool 6.3s, more than a 9.5s fetch timeout leaves.
 
+##### maxBodySize
+
+Type: `number`<br>
+Default: no limit
+
+The most bytes, after decompression, read from a response that is not a PDF or office document. A response whose `content-length` is over it is not read at all, unless it is compressed, since `content-length` then counts compressed bytes. Any other response stops once its decoded body passes the limit.
+
+A response over the limit still answers its `url`, `statusCode` and `headers`. An HTML page keeps what was read before the limit, with `partial: true`. An HTML page with nothing read, or in a charset that cannot be decoded, and anything else answer an empty `html`. The `afterResponse` hooks in `gotOpts` do not run for it, because the body never finishes. A retry that an `afterResponse` hook makes with `retryWithMergedOptions` is not limited: got gives the hook no way to watch its body.
+
+Without it, a URL that answers a large file (a video, an archive) is held whole in memory: a 300MB `video/mp4` raised the peak RSS by 950MB. With a 32MB limit it raised it by 3MB when the response had a `content-length`, and by 71MB when it did not.
+
+##### maxDocumentSize
+
+Type: `number`<br>
+Default: no limit
+
+The same limit as [maxBodySize](#maxbodysize), for a PDF or office document, which html-get converts and so reads whole. A response is a document when its `content-type` is `application/pdf`, or when it is an office file and [pandoc](#pandoc) is not turned off. An office file has an office `content-type`, or a URL that ends in an office extension while its `content-type` is neither a web nor a media type: a `/notes.docx` served as `text/html`, `application/xhtml+xml`, `application/json`, `image/*`, `audio/*` or `video/*` is a page, and gets `maxBodySize`. With `pandoc: false` an office file is read as a page, so it gets `maxBodySize`, and so does an office file the fetch that runs alongside [prerender](#prerender) reads, since that fetch converts nothing. The default pandoc counts as on even where the binary is missing: it is found only once the body is read, and the limit must be chosen when the headers arrive. Those are labels the server or the URL chooses, so without this limit anyone can make html-get read a file of any size by sending it as `application/pdf` or by adding `.docx` to its URL. A document over the limit answers an empty `html` and is not converted.
+
 ##### encoding
 
 Type: `string`

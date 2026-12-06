@@ -16,7 +16,7 @@ declare namespace htmlGet {
     statusCode: number | undefined
     /** Redirect history */
     redirects: Array<{ statusCode: number; url: string }>
-    /** Set when the body stopped arriving (a timeout or a dropped connection): `html` is what arrived before it */
+    /** Set when the body stopped arriving (a timeout, a dropped connection or `maxBodySize`): `html` is what arrived before it */
     partial?: true
     /** Statistics about the request */
     stats: {
@@ -58,6 +58,10 @@ declare namespace htmlGet {
     encoding?: string
     /** Function that returns a browserless instance (required unless prerender is false) */
     getBrowserless?: () => Promise<any>
+    /** Most bytes, after decompression, read from a response that is not a PDF or office document; unlimited when not finite */
+    maxBodySize?: number
+    /** Most bytes, after decompression, read from a PDF, or an office document (by content-type or URL extension) while pandoc is not turned off; unlimited when not finite */
+    maxDocumentSize?: number
     /** Function to determine the mode ('fetch' or 'prerender') */
     getMode?: (url: string, options: { prerender: boolean | 'auto' }) => 'fetch' | 'prerender'
     /** Function to create temporary files */
@@ -90,6 +94,8 @@ declare namespace htmlGet {
       | 'getTemporalFile'
       | 'gotOpts'
       | 'headers'
+      | 'maxBodySize'
+      | 'maxDocumentSize'
       | 'mutool'
       | 'pandoc'
       | 'puppeteerOpts'

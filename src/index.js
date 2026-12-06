@@ -65,17 +65,46 @@ const recordHtmlBody = req => {
   return () => Buffer.concat(chunks)
 }
 
+const isEncoded = headers => {
+  const encoding = headers['content-encoding']
+  return Boolean(encoding) && encoding.toLowerCase() !== 'identity'
+}
+
+const isDocument = (res, url, pandoc) => {
+  const contentType = getContentType(res.headers)
+  if (contentType === 'application/pdf') return true
+  return Boolean(pandoc) && Boolean(getOfficeFormat({ contentType, url: [res.url, url] }))
+}
+
+const limitBody = (req, url, { maxBodySize, maxDocumentSize, pandoc }) => {
+  const limit = { reached: false }
+  const stop = () => {
+    limit.reached = true
+    req.cancel()
+  }
+  req.on('response', res => {
+    const maxSize = isDocument(res, url, pandoc) ? maxDocumentSize : maxBodySize
+    if (!Number.isFinite(maxSize)) return
+    const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
+    if (announced > maxSize) stop()
+    let received = 0
+    res.on('data', chunk => {
+      received += chunk.length
+      if (received > maxSize) stop()
+    })
+  })
+  return limit
+}
+
 const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
 
-const readCutHtml = async (error, readHtmlBody, toEncode) => {
-  if (!isBodyCut(error)) return
-  const body = readHtmlBody()
+const encodeReadHtml = async (body, res, toEncode) => {
   if (body.length === 0) return
   try {
-    return await toEncode(body, error.response.headers['content-type'])
+    return await toEncode(body, res.headers['content-type'])
   } catch (encodeError) {
     debug('fetch:partial:error', {
-      url: error.response.url,
+      url: res.url,
       message: encodeError?.message || encodeError
     })
   }
@@ -87,6 +116,8 @@ const fetch = PCancelable.fn(
     {
       documentTimeout,
       getTemporalFile,
+      maxBodySize,
+      maxDocumentSize,
       mutool,
       pandoc,
       reflect = false,
@@ -139,6 +170,7 @@ const fetch = PCancelable.fn(
     const redirects = []
     req.on('redirect', res => redirects.push({ statusCode: res.statusCode, url: res.url }))
     const readHtmlBody = recordHtmlBody(req)
+    const bodyLimit = limitBody(req, url, { maxBodySize, maxDocumentSize, pandoc })
 
     try {
       const res = await req
@@ -227,18 +259,27 @@ const fetch = PCancelable.fn(
         redirects
       }
     } catch (error) {
-      debug('fetch:error', { url, message: error.message || error, reflect })
+      const limited = bodyLimit.reached
+      const response = error.response
+      debug(limited ? 'fetch:limit' : 'fetch:error', {
+        url,
+        message: error.message || error,
+        reflect
+      })
       const answer = {
-        url: error.response ? error.response.url : url,
-        headers: error.response ? error.response.headers : {},
-        statusCode: error.response ? error.response.statusCode : undefined
+        url: response ? response.url : url,
+        headers: response ? response.headers : {},
+        statusCode: response ? response.statusCode : undefined
       }
-      const cutHtml = await readCutHtml(error, readHtmlBody, toEncode)
-      if (cutHtml) {
-        debug('fetch:partial', { url, bytes: Buffer.byteLength(cutHtml), reflect })
-        return { ...answer, html: cutHtml, partial: true, mode: 'fetch', redirects }
+      const readHtml =
+        limited || isBodyCut(error)
+          ? await encodeReadHtml(readHtmlBody(), response, toEncode)
+          : undefined
+      if (readHtml) {
+        debug('fetch:partial', { url, bytes: Buffer.byteLength(readHtml), reflect })
+        return { ...answer, html: readHtml, partial: true, mode: 'fetch', redirects }
       }
-      return reflect
+      return reflect && !limited
         ? { isRejected: true, error, ...answer }
         : { ...answer, html: '', mode: 'fetch', redirects }
     } finally {
@@ -255,6 +296,8 @@ const prerender = PCancelable.fn(
       getBrowserless,
       gotOpts,
       headers,
+      maxBodySize,
+      maxDocumentSize,
       timeout = REQ_TIMEOUT,
       toEncode,
       ...opts
@@ -273,6 +316,8 @@ const prerender = PCancelable.fn(
         toEncode,
         ...gotOpts,
         headers,
+        maxBodySize,
+        maxDocumentSize,
         timeout
       })
       const browserless = await getBrowserless()
@@ -479,6 +524,8 @@ const getContent = PCancelable.fn(
       getTemporalFile,
       gotOpts,
       headers,
+      maxBodySize,
+      maxDocumentSize,
       mutool,
       pandoc,
       puppeteerOpts,
@@ -491,8 +538,26 @@ const getContent = PCancelable.fn(
     const isFetchMode = mode === 'fetch'
 
     const fetchOpts = isFetchMode
-      ? { headers, toEncode, mutool, pandoc, getTemporalFile, ...gotOpts, documentTimeout }
-      : { headers, toEncode, getBrowserless, gotOpts, ...puppeteerOpts }
+      ? {
+          headers,
+          toEncode,
+          mutool,
+          pandoc,
+          getTemporalFile,
+          ...gotOpts,
+          documentTimeout,
+          maxBodySize,
+          maxDocumentSize
+        }
+      : {
+          headers,
+          toEncode,
+          getBrowserless,
+          gotOpts,
+          maxBodySize,
+          maxDocumentSize,
+          ...puppeteerOpts
+        }
 
     const promise = modes[mode](url, fetchOpts)
     onCancel(() => promise.cancel())
@@ -524,6 +589,8 @@ module.exports = PCancelable.fn(
       getTemporalFile = defaultGetTemporalFile,
       gotOpts,
       headers,
+      maxBodySize,
+      maxDocumentSize,
       mutool = defaultMutool(),
       pandoc = DEFAULT_PANDOC,
       prerender = 'auto',
@@ -551,6 +618,8 @@ module.exports = PCancelable.fn(
       getTemporalFile,
       gotOpts,
       headers,
+      maxBodySize,
+      maxDocumentSize,
       mutool,
       pandoc,
       puppeteerOpts,
@@ -572,6 +641,8 @@ module.exports = PCancelable.fn(
         getTemporalFile,
         gotOpts,
         headers,
+        maxBodySize,
+        maxDocumentSize,
         mutool,
         puppeteerOpts,
         rewriteUrls,
