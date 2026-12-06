@@ -29,9 +29,20 @@ const markHiddenInPage = options => {
   const { body } = document
   if (!body || !body.checkVisibility(options)) return 0
 
+  const knownToHaveVisibleDescendant = new Set()
+  const rememberAncestors = element => {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      knownToHaveVisibleDescendant.add(node)
+    }
+  }
+
   const hasVisibleDescendant = element => {
+    if (knownToHaveVisibleDescendant.has(element)) return true
     for (const descendant of element.querySelectorAll('*')) {
-      if (descendant.checkVisibility(options)) return true
+      if (descendant.checkVisibility(options)) {
+        rememberAncestors(descendant)
+        return true
+      }
     }
     return false
   }

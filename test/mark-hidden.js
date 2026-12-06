@@ -195,6 +195,29 @@ test('the number of marked elements is returned', async t => {
   t.is(await markHidden(page), 2)
 })
 
+test('nested visibility hidden wrappers are scanned once', async t => {
+  const depth = 100
+  let html = '<p id="leaf" style="visibility:visible">Shown text</p>'
+  for (let level = 0; level < depth; level++) html = `<div><span>x</span>${html}</div>`
+  const page = await withPage(
+    t,
+    `<!DOCTYPE html><html><body><div style="visibility:hidden">${html}</div></body></html>`
+  )
+  await page.evaluate(() => {
+    const { prototype } = window.Element
+    const { checkVisibility } = prototype
+    window.visibilityChecks = 0
+    prototype.checkVisibility = function (...args) {
+      window.visibilityChecks++
+      return checkVisibility.apply(this, args)
+    }
+  })
+  t.is(await markHidden(page), depth)
+  const elements = await page.evaluate(() => document.body.querySelectorAll('*').length)
+  const checks = await page.evaluate(() => window.visibilityChecks)
+  t.true(checks <= 3 * elements, `${checks} checks for ${elements} elements`)
+})
+
 test('a page that cannot be evaluated keeps its html', async t => {
   const page = {
     evaluate: async () => {
