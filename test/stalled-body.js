@@ -21,7 +21,7 @@ const runStalledServer = (t, head, contentType = 'text/html; charset=utf-8') =>
     else res.flushHeaders()
   })
 
-const fetchWithRetries = (url, limit) =>
+const fetchWithRetryLimit = (url, limit) =>
   getHTML(String(url), {
     prerender: false,
     gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit } }
@@ -132,7 +132,7 @@ test('a complete response is not marked as partial', async t => {
 test('fetch keeps the html read before a stalled xhtml body', async t => {
   const url = await runStalledServer(t, HEAD, 'application/xhtml+xml')
 
-  const { html, partial } = await fetchWithRetries(url, 0)
+  const { html, partial } = await fetchWithRetryLimit(url, 0)
 
   t.true(partial)
   t.true(html.includes('The head arrived before the stall'))
@@ -142,7 +142,7 @@ for (const contentType of ['application/pdf', 'text/plain', null]) {
   test(`fetch drops a stalled body that is not html (${contentType})`, async t => {
     const url = await runStalledServer(t, HEAD, contentType)
 
-    const result = await fetchWithRetries(url, 0)
+    const result = await fetchWithRetryLimit(url, 0)
 
     t.is(result.statusCode, 200)
     t.false('partial' in result)
@@ -157,7 +157,7 @@ test('a retried fetch keeps only the html of its last attempt', async t => {
     res.write(`${HEAD}<span>attempt ${++attempt}</span>`)
   })
 
-  const { html, partial } = await fetchWithRetries(url, 1)
+  const { html, partial } = await fetchWithRetryLimit(url, 1)
 
   t.is(attempt, 2)
   t.true(partial)
@@ -173,7 +173,7 @@ test('a retry that stalls before its headers drops the html of the attempt befor
     res.write(HEAD)
   })
 
-  const result = await fetchWithRetries(url, 1)
+  const result = await fetchWithRetryLimit(url, 1)
 
   t.is(attempt, 2)
   t.is(result.statusCode, undefined)
@@ -191,7 +191,7 @@ const runStalledErrorServer = t =>
 test('fetch drops the html of a stalled http error, as it does for a complete one', async t => {
   const url = await runStalledErrorServer(t)
 
-  const result = await fetchWithRetries(url, 0)
+  const result = await fetchWithRetryLimit(url, 0)
 
   t.is(result.statusCode, 404)
   t.false('partial' in result)
@@ -217,7 +217,7 @@ test('fetch keeps the html read before the connection drops', async t => {
     res.write(HEAD, () => setTimeout(() => res.socket.destroy(), 50))
   })
 
-  const { html, statusCode, partial } = await fetchWithRetries(url, 0)
+  const { html, statusCode, partial } = await fetchWithRetryLimit(url, 0)
 
   t.is(statusCode, 200)
   t.true(partial)
