@@ -3,6 +3,8 @@
 const { getBrowserContext, runServer, prettyHtml, test } = require('./helpers')
 const getHTML = require('..')
 
+const PRERENDER_TIMEOUT = 30000
+
 ;[false, true].forEach(prerender => {
   const mode = prerender ? 'prerender' : 'fetch'
   test(`${mode} » as string`, async t => {
@@ -72,7 +74,7 @@ const getHTML = require('..')
     getHTML(url, {
       getBrowserless: () => getBrowserContext(t),
       prerender,
-      puppeteerOpts: { adblock: false, animations: true }
+      puppeteerOpts: { adblock: false, animations: true, timeout: PRERENDER_TIMEOUT }
     })
 
   test(`${mode} » keep the fragment`, async t => {
@@ -95,10 +97,11 @@ const getHTML = require('..')
 
   test(`${mode} » a redirect to an error page reports the url that answered`, async t => {
     const server = await runRedirectServer(t)
-    const { url, statusCode, redirects } = await getFragmentResult(
+    const { url, statusCode, redirects, html } = await getFragmentResult(
       t,
       new URL('/blocked', server).toString()
     )
+    if (prerender) t.true(html.includes('<title>.</title>'))
     t.is(statusCode, 403)
     t.is(url, new URL('/denied', server).toString())
     t.deepEqual(redirects, [{ statusCode: 302, url: new URL('/blocked', server).toString() }])
@@ -107,15 +110,19 @@ const getHTML = require('..')
   if (prerender) {
     test('prerender » a browser failure reports the url that answered', async t => {
       const server = await runRedirectServer(t)
-      const { url, statusCode, stats } = await getHTML(new URL('/blocked', server).toString(), {
-        prerender: true,
-        getBrowserless: () => {
-          throw new Error('browser down')
+      const { url, statusCode, stats, redirects } = await getHTML(
+        new URL('/blocked', server).toString(),
+        {
+          prerender: true,
+          getBrowserless: () => {
+            throw new Error('browser down')
+          }
         }
-      })
+      )
       t.is(stats.mode, 'prerender')
       t.is(statusCode, 403)
       t.is(url, new URL('/denied', server).toString())
+      t.deepEqual(redirects, [{ statusCode: 302, url: new URL('/blocked', server).toString() }])
     })
   }
 

@@ -269,7 +269,8 @@ const fetch = PCancelable.fn(
       const answer = {
         url: response ? response.url : url,
         headers: response ? response.headers : {},
-        statusCode: response ? response.statusCode : undefined
+        statusCode: response ? response.statusCode : undefined,
+        redirects
       }
       const readHtml =
         limited || isBodyCut(error)
@@ -277,11 +278,11 @@ const fetch = PCancelable.fn(
           : undefined
       if (readHtml) {
         debug('fetch:partial', { url, bytes: Buffer.byteLength(readHtml), reflect })
-        return { ...answer, html: readHtml, partial: true, mode: 'fetch', redirects }
+        return { ...answer, html: readHtml, partial: true, mode: 'fetch' }
       }
       return reflect && !limited
         ? { isRejected: true, error, ...answer }
-        : { ...answer, html: '', mode: 'fetch', redirects }
+        : { ...answer, html: '', mode: 'fetch' }
     } finally {
       await removeTemporalFiles(temporalFiles)
     }
@@ -384,7 +385,7 @@ const prerender = PCancelable.fn(
           url: data.url,
           mode: 'prerender',
           statusCode: data.statusCode,
-          redirects: []
+          redirects: data.redirects
         }
       : data
   }

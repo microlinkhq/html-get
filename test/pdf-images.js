@@ -16,6 +16,7 @@ const mutool = getHTML.defaultMutool()
 const withMutool = mutool ? test : test.skip
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'html-get-pdf-images-'))
 const PDF_SIZE_TRESHOLD = 150 * 1024
+const DOCUMENT_TIMEOUT = 60000
 
 const chunk = (type, data) => {
   const length = Buffer.alloc(4)
@@ -131,6 +132,9 @@ const spyMutool = ({ fail } = {}) => {
 
 const serializeHtml = $ => ({ $ })
 
+const getPdfHTML = (url, opts) =>
+  getHTML(url, { prerender: false, documentTimeout: DOCUMENT_TIMEOUT, serializeHtml, ...opts })
+
 const inlinedImage = async name =>
   cheerio
     .load((await mutool(path.join(dir, name))).stdout)('img[src]:not([aria-hidden="true"])')
@@ -165,7 +169,7 @@ withMutool('the html is converted without the images mutool would inline', async
   const url = await servePdf(t, pdfs.largeImageOnPageTwo)
   t.true(pdfs.largeImageOnPageTwo.length > PDF_SIZE_TRESHOLD)
   const spy = spyMutool()
-  await getHTML(url, { prerender: false, mutool: spy.runner, serializeHtml })
+  await getPdfHTML(url, { mutool: spy.runner })
   const conversion = spy.calls.find(args => args.includes(' -o '))
   t.true(conversion.startsWith('-O preserve-images=no -o '))
 })
@@ -174,7 +178,7 @@ withMutool('a small pdf is converted without images too', async t => {
   const url = await servePdf(t, pdfs.threeTextPages)
   t.true(pdfs.threeTextPages.length < PDF_SIZE_TRESHOLD)
   const spy = spyMutool()
-  await getHTML(url, { prerender: false, mutool: spy.runner, serializeHtml })
+  await getPdfHTML(url, { mutool: spy.runner })
   t.true(spy.calls[0].startsWith('-O preserve-images=no '))
   t.false(spy.calls[0].includes(' -o '))
 })
@@ -182,7 +186,7 @@ withMutool('a small pdf is converted without images too', async t => {
 withMutool('a large image on the first page is recovered', async t => {
   const url = await servePdf(t, pdfs.largeImageOnPageOne)
   const spy = spyMutool()
-  const { $ } = await getHTML(url, { prerender: false, mutool: spy.runner, serializeHtml })
+  const { $ } = await getPdfHTML(url, { mutool: spy.runner })
   t.regex(ogImage($), /^data:image\/[a-z]+;base64,[A-Za-z0-9+/]+=*$/)
   t.deepEqual(spy.pageCalls(), [1])
 })
@@ -190,7 +194,7 @@ withMutool('a large image on the first page is recovered', async t => {
 withMutool('a large image the pdf reader skips is found on a later page', async t => {
   const url = await servePdf(t, pdfs.largeImageOnPageTwo)
   const spy = spyMutool()
-  const { $ } = await getHTML(url, { prerender: false, mutool: spy.runner, serializeHtml })
+  const { $ } = await getPdfHTML(url, { mutool: spy.runner })
   t.regex(ogImage($), /^data:image\/[a-z]+;base64,[A-Za-z0-9+/]+=*$/)
   t.deepEqual(spy.pageCalls(), [1, 2])
   t.is($('meta[name="authors"]').attr('content'), undefined)
@@ -198,7 +202,7 @@ withMutool('a large image the pdf reader skips is found on a later page', async 
 
 withMutool('the recovered image keeps the metadata the reader found', async t => {
   const url = await servePdf(t, pdfs.described, '2020/doc.pdf')
-  const { $ } = await getHTML(url, { prerender: false, serializeHtml })
+  const { $ } = await getPdfHTML(url)
   t.regex(ogImage($), /^data:image\/[a-z]+;base64,/)
   t.is(
     $('meta[property="og:title"]').attr('content'),
@@ -234,21 +238,21 @@ withMutool('an empty conversion does not search pages for an image', async t => 
     if (args.includes(' -o ')) fs.writeFileSync(args.split(' -o ')[1].split(' ')[0], '')
     return Promise.resolve({ stdout: '' })
   }
-  const { $ } = await getHTML(url, { prerender: false, mutool: runner, serializeHtml })
+  const { $ } = await getPdfHTML(url, { mutool: runner })
   t.is(ogImage($), undefined)
   t.false(calls.some(args => /\s\d+$/.test(args)))
 })
 
 withMutool('the image is the one metadata readers picked from the inlined html', async t => {
   const url = await servePdf(t, pdfs.largeImageOnPageTwo)
-  const { $ } = await getHTML(url, { prerender: false, serializeHtml })
+  const { $ } = await getPdfHTML(url)
   t.is(ogImage($), await inlinedImage('large-image.pdf'))
 })
 
 withMutool('an image the pdf reader finds is kept, and no page is drawn again', async t => {
   const url = await servePdf(t, pdfs.smallImageOnPageOne)
   const spy = spyMutool()
-  const { $ } = await getHTML(url, { prerender: false, mutool: spy.runner, serializeHtml })
+  const { $ } = await getPdfHTML(url, { mutool: spy.runner })
   t.regex(ogImage($), /^data:image\/png;base64,/)
   t.deepEqual(spy.pageCalls(), [])
 })
@@ -256,7 +260,7 @@ withMutool('an image the pdf reader finds is kept, and no page is drawn again', 
 withMutool('the search stops at the last page', async t => {
   const url = await servePdf(t, pdfs.threeTextPages)
   const spy = spyMutool()
-  const { $ } = await getHTML(url, { prerender: false, mutool: spy.runner, serializeHtml })
+  const { $ } = await getPdfHTML(url, { mutool: spy.runner })
   t.is(ogImage($), undefined)
   t.deepEqual(spy.pageCalls(), [1, 2, 3, 4])
 })
@@ -264,7 +268,7 @@ withMutool('the search stops at the last page', async t => {
 withMutool(`the search reads at most ${MAX_IMAGE_PAGES} pages`, async t => {
   const url = await servePdf(t, pdfs.manyTextPages)
   const spy = spyMutool()
-  const { $ } = await getHTML(url, { prerender: false, mutool: spy.runner, serializeHtml })
+  const { $ } = await getPdfHTML(url, { mutool: spy.runner })
   t.is(ogImage($), undefined)
   t.deepEqual(
     spy.pageCalls(),
@@ -275,7 +279,7 @@ withMutool(`the search reads at most ${MAX_IMAGE_PAGES} pages`, async t => {
 withMutool('a failed page keeps the converted html and adds no image', async t => {
   const url = await servePdf(t, pdfs.largeImageOnPageTwo)
   const spy = spyMutool({ fail: args => args.endsWith(' 1') })
-  const { $ } = await getHTML(url, { prerender: false, mutool: spy.runner, serializeHtml })
+  const { $ } = await getPdfHTML(url, { mutool: spy.runner })
   t.is(ogImage($), undefined)
   t.true($('body').text().includes('Cover page'))
   t.deepEqual(spy.pageCalls(), [1])
@@ -289,7 +293,7 @@ withMutool('canceling getHTML stops the page search', async t => {
     if (++pages === 2) promise.cancel()
     return Promise.resolve({ stdout: `<div id="page${pages}"></div>` })
   }
-  const promise = getHTML(url, { prerender: false, mutool: runner })
+  const promise = getPdfHTML(url, { mutool: runner })
   promise.catch(() => {})
   await t.throwsAsync(promise)
   await new Promise(resolve => setTimeout(resolve, 100))
@@ -319,9 +323,7 @@ withMutool('two fetches of the same url read only their own pdf', async t => {
     if (++converted === bodies.length) bothConverted()
     return result
   }
-  const results = await Promise.all(
-    bodies.map(() => getHTML(url, { prerender: false, mutool: runner, serializeHtml }))
-  )
+  const results = await Promise.all(bodies.map(() => getPdfHTML(url, { mutool: runner })))
   const byText = Object.fromEntries(
     results.map(({ $ }) => [
       $('body').text().includes('First document') ? 'first' : 'second',
@@ -336,10 +338,8 @@ withMutool('two fetches of the same url read only their own pdf', async t => {
 withMutool('the temporal files are removed once the image is found', async t => {
   const url = await servePdf(t, pdfs.largeImageOnPageTwo)
   const files = recordTemporalFiles()
-  const { $ } = await getHTML(url, {
-    prerender: false,
-    getTemporalFile: files.getTemporalFile,
-    serializeHtml
+  const { $ } = await getPdfHTML(url, {
+    getTemporalFile: files.getTemporalFile
   })
   t.regex(ogImage($), /^data:image\//)
   t.is(files.paths.length, 2)
@@ -350,11 +350,9 @@ withMutool('the temporal files are removed when the conversion fails', async t =
   const url = await servePdf(t, pdfs.largeImageOnPageTwo)
   const files = recordTemporalFiles()
   const spy = spyMutool({ fail: args => args.includes(' -o ') })
-  await getHTML(url, {
-    prerender: false,
+  await getPdfHTML(url, {
     getTemporalFile: files.getTemporalFile,
-    mutool: spy.runner,
-    serializeHtml
+    mutool: spy.runner
   })
   t.is(files.paths.length, 2)
   t.deepEqual(files.left(), [])
@@ -373,8 +371,7 @@ withMutool('the temporal files are removed when getHTML is canceled', async t =>
     }
     return Promise.resolve({ stdout: `<div id="page${pages}"></div>` })
   }
-  const promise = getHTML(url, {
-    prerender: false,
+  const promise = getPdfHTML(url, {
     getTemporalFile: files.getTemporalFile,
     mutool: runner
   })
