@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 2.30.0 (2026-12-06)
+
+
+### Features
+
+* **fetch:** stop reading a response over maxBodySize or maxDocumentSize ([#325](https://github.com/microlinkhq/html-get/issues/325)) ([a2f63ba](https://github.com/microlinkhq/html-get/commit/a2f63bafe6fbf7928ede1a4f173f8b575b88b1bd))
+
 ## 2.29.0 (2026-12-06)
 
 
