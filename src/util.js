@@ -12,9 +12,11 @@ const UNKNOWN_CONTENT_TYPE = { type: undefined, parameters: {} }
 
 const SEPARATOR = /,|\r?\n/
 
+const LEADING_BYTE_ORDER_MARKS = /^(?:\u00ef\u00bb\u00bf|\ufeff)+/
+
 const parseContentType = contentType => {
   if (typeof contentType !== 'string') return UNKNOWN_CONTENT_TYPE
-  const parsed = parse(contentType.split(SEPARATOR)[0])
+  const parsed = parse(contentType.replace(LEADING_BYTE_ORDER_MARKS, '').split(SEPARATOR)[0])
   return parsed.type?.includes('/') ? parsed : UNKNOWN_CONTENT_TYPE
 }
 

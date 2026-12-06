@@ -26,6 +26,16 @@ test('handle CRLF-duplicated content-type headers', t => {
   t.is(getContentType(contentType('text/html\r\ntext/html')), 'text/html')
 })
 
+for (const [label, mark] of [
+  ['as latin1 bytes', '\u00ef\u00bb\u00bf'],
+  ['as a code point', '\ufeff']
+]) {
+  test(`ignore leading byte-order marks ${label}`, t => {
+    t.is(getContentType(contentType(`${mark}application/pdf`)), 'application/pdf')
+    t.is(getContentType(contentType(`${mark}${mark}text/plain; charset=utf-8`)), 'text/plain')
+  })
+}
+
 test('return undefined for invalid media type instead of throwing', t => {
   t.is(getContentType(contentType('')), undefined)
   t.is(getContentType(contentType('not-a-media-type')), undefined)
