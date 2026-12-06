@@ -350,6 +350,11 @@ test('a shadow tree is not mapped onto light content with other tags', async t =
   t.is(await markHidden(page), 0)
 })
 
+test('a shadow tree is not mapped onto original light content with the same tags', async t => {
+  const page = await withPage(t, unflattenedHost('<p id="visible">Light</p><slot></slot>'))
+  t.is(await markHidden(page), 0)
+})
+
 test('text slotted from an unflattened visibility hidden host is not wrapped', async t => {
   const page = await withPage(
     t,
