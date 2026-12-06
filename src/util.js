@@ -21,11 +21,15 @@ const BYTE_ORDER_MARKS = [
   '\u00ff\u00fe'
 ]
 
-const LEADING_BYTE_ORDER_MARKS = new RegExp(`^(?:[\\t ]|${BYTE_ORDER_MARKS.join('|')})+`)
+const LEADING_WHITESPACE_AND_BYTE_ORDER_MARKS = new RegExp(
+  `^(?:[\\t ]|${BYTE_ORDER_MARKS.join('|')})+`
+)
 
 const parseContentType = contentType => {
   if (typeof contentType !== 'string') return UNKNOWN_CONTENT_TYPE
-  const parsed = parse(contentType.replace(LEADING_BYTE_ORDER_MARKS, '').split(SEPARATOR)[0])
+  const parsed = parse(
+    contentType.replace(LEADING_WHITESPACE_AND_BYTE_ORDER_MARKS, '').split(SEPARATOR)[0]
+  )
   return parsed.type?.includes('/') ? parsed : UNKNOWN_CONTENT_TYPE
 }
 
