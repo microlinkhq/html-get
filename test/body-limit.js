@@ -11,7 +11,6 @@ const FILE_SIZE = 300 * MB
 const CHUNK = Buffer.alloc(64 * 1024, 'm')
 const SOCKET_SLACK = 16 * MB
 const OVER_SOCKET_SLACK = 2 * SOCKET_SLACK
-const STALL_TIMEOUT = 4000
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const convertedPandoc = async () => '<p>converted office document</p>'
 
@@ -227,23 +226,6 @@ test('the fetch prerender runs alongside the browser is limited too', async t =>
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
 
-test('an office document stops on the bytes that arrived before pandoc was resolved', async t => {
-  const url = await runServer(t, (_, res) => {
-    res.writeHead(200, { 'content-type': 'application/octet-stream' })
-    res.write('first bytes of the document')
-  })
-  const startedAt = Date.now()
-
-  const { statusCode } = await fetchWithLimit(new URL('/notes.docx', url), {
-    pandoc: convertedPandoc,
-    maxDocumentSize: 1,
-    gotOpts: { timeout: STALL_TIMEOUT }
-  })
-
-  t.is(statusCode, 200)
-  t.true(Date.now() - startedAt < STALL_TIMEOUT / 2, 'the fetch waited for more bytes')
-})
-
 test('a pdf over the document limit is not read', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'application/pdf' })
 
@@ -293,7 +275,17 @@ for (const { name, contentType, path, redirects } of officeCases) {
   })
 }
 
-test('an office document without pandoc gets the body limit, since it is not converted', async t => {
+test('an office document with the default pandoc gets the document limit', async t => {
+  const size = MAX_BODY_SIZE * 2
+  const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream', size })
+
+  const { statusCode } = await fetchWithLimit(new URL('/notes.docx', await url))
+
+  t.is(statusCode, 200)
+  t.is(sent.bytes, size)
+})
+
+test('an office document with pandoc turned off gets the body limit, since it is not converted', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'application/octet-stream' })
 
   const { statusCode } = await fetchWithLimit(new URL('/notes.docx', await url), {

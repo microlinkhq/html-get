@@ -106,7 +106,7 @@ Without it, a URL that answers a large file (a video, an archive) is held whole 
 Type: `number`<br>
 Default: no limit
 
-The same limit as [maxBodySize](#maxbodysize), for a PDF or office document, which html-get converts and so reads whole. A response is a document when its `content-type` is `application/pdf`, or when its `content-type` is an office type or its URL ends in an office extension and [pandoc](#pandoc) is there to convert it. An office file without pandoc is read as a page, so it gets `maxBodySize`. Those are labels the server or the URL chooses, so without this limit anyone can make html-get read a file of any size by sending it as `application/pdf` or by adding `.docx` to its URL. A document over the limit answers an empty `html` and is not converted.
+The same limit as [maxBodySize](#maxbodysize), for a PDF or office document, which html-get converts and so reads whole. A response is a document when its `content-type` is `application/pdf`, or when its `content-type` is an office type or its URL ends in an office extension and [pandoc](#pandoc) is not turned off. With `pandoc: false` an office file is read as a page, so it gets `maxBodySize`. The default pandoc counts as on even where the binary is missing: it is found only once the body is read, and the limit must be chosen when the headers arrive. Those are labels the server or the URL chooses, so without this limit anyone can make html-get read a file of any size by sending it as `application/pdf` or by adding `.docx` to its URL. A document over the limit answers an empty `html` and is not converted.
 
 ##### encoding
 

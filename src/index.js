@@ -70,37 +70,27 @@ const isEncoded = headers => {
   return Boolean(encoding) && encoding.toLowerCase() !== 'identity'
 }
 
-const officeSizeLimit = async (pandoc, { maxBodySize, maxDocumentSize }) =>
-  (await resolvePandoc(pandoc)) ? maxDocumentSize : maxBodySize
-
-const sizeLimitOf = (res, url, { pandoc, ...limits }) => {
+const isConvertedDocument = (res, url, pandoc) => {
   const contentType = getContentType(res.headers)
-  if (contentType === 'application/pdf') return limits.maxDocumentSize
-  const isOffice = Boolean(getOfficeFormat({ contentType, url: [res.url, url] }))
-  return isOffice ? officeSizeLimit(pandoc, limits) : limits.maxBodySize
+  if (contentType === 'application/pdf') return true
+  return Boolean(pandoc) && Boolean(getOfficeFormat({ contentType, url: [res.url, url] }))
 }
 
-const limitBody = (req, url, limits) => {
+const limitBody = (req, url, { maxBodySize, maxDocumentSize, pandoc }) => {
   const limit = { reached: false }
   const stop = () => {
     limit.reached = true
     req.cancel()
   }
   req.on('response', res => {
+    const maxSize = isConvertedDocument(res, url, pandoc) ? maxDocumentSize : maxBodySize
+    const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
+    if (announced > maxSize) stop()
     let received = 0
-    let maxSize
-    const enforce = size => {
-      maxSize = size
-      const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
-      if (received > maxSize || announced > maxSize) stop()
-    }
     res.on('data', chunk => {
       received += chunk.length
       if (received > maxSize) stop()
     })
-    const size = sizeLimitOf(res, url, limits)
-    if (size instanceof Promise) size.then(enforce)
-    else enforce(size)
   })
   return limit
 }
