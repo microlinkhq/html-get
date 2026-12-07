@@ -297,3 +297,30 @@ test('fetch » an http error drops the response body', async t => {
   t.false(html.includes('secret'))
   t.true(html.includes('<pre></pre>'))
 })
+
+const runRetriedRedirectServer = (t, finalStatusCode) => {
+  let targetHits = 0
+  return runServer(t, (req, res) => {
+    if (req.url === '/start') {
+      res.statusCode = 302
+      res.setHeader('location', '/target')
+      return res.end()
+    }
+    res.statusCode = ++targetHits === 1 ? 503 : finalStatusCode
+    res.setHeader('content-type', 'text/html')
+    res.end('<!doctype html><title>.</title>')
+  })
+}
+
+for (const finalStatusCode of [200, 503]) {
+  test(`fetch » a retried redirect is listed once (final ${finalStatusCode})`, async t => {
+    const server = await runRetriedRedirectServer(t, finalStatusCode)
+    const start = new URL('/start', server).toString()
+    const { statusCode, redirects } = await getHTML(start, {
+      prerender: false,
+      gotOpts: { retry: { limit: 1 } }
+    })
+    t.is(statusCode, finalStatusCode)
+    t.deepEqual(redirects, [{ statusCode: 302, url: start }])
+  })
+}
