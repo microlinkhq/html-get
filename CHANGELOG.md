@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.30.3 (2026-12-07)
+
+
+### Bug Fixes
+
+* keep converter output and redirects that flaky full-suite runs lost ([#331](https://github.com/microlinkhq/html-get/issues/331)) ([2342e7d](https://github.com/microlinkhq/html-get/commit/2342e7d30c05de31222479d1a6234a4987f3544d)), closes [#328](https://github.com/microlinkhq/html-get/issues/328)
+
 ### 2.30.2 (2026-12-06)
 
 
