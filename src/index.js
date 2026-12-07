@@ -9,13 +9,13 @@ const PCancelable = require('p-cancelable')
 const { AbortError } = require('p-retry')
 const htmlEncode = require('html-encode')
 const got = require('@kikobeats/got')
-const { isResponseOk } = require('@kikobeats/got/dist/source/core/utils/is-response-ok')
 const crypto = require('crypto')
 const $ = require('tinyspawn')
 const path = require('path')
 const os = require('os')
 
 const { getContentLength, getContentType } = require('./util')
+const { recordHtmlBody, limitBody } = require('./body')
 const { getOfficeFormat, isOfficeUrl } = require('./office')
 const { extractSafe, isPdf } = require('./pdf')
 const { firstImage } = require('./pdf/first-image')
@@ -43,60 +43,6 @@ const firstImageSafe = async (filepath, url, opts) => {
 // empty. An empty fragment is still present on `href`, and it must win.
 const inheritRequestFragment = (options, response) => {
   if (!options.url.href.includes('#')) options.url.hash = new URL(response.url).hash
-}
-
-const HTML_DOCUMENT_TYPES = ['text/html', 'application/xhtml+xml']
-
-const resolvesWithBody = res => isResponseOk(res) || !res.request.options.throwHttpErrors
-
-const resolvesWithHtml = res =>
-  HTML_DOCUMENT_TYPES.includes(getContentType(res.headers)) && resolvesWithBody(res)
-
-const onBytesReadBeforeError = (res, listener) =>
-  res.on('data', chunk => {
-    if (Buffer.isBuffer(chunk)) listener(chunk)
-  })
-
-const recordHtmlBody = req => {
-  let chunks = []
-  req.on('request', () => {
-    chunks = []
-  })
-  req.on('response', res => {
-    if (resolvesWithHtml(res)) onBytesReadBeforeError(res, chunk => chunks.push(chunk))
-  })
-  return () => Buffer.concat(chunks)
-}
-
-const isEncoded = headers => {
-  const encoding = headers['content-encoding']
-  return Boolean(encoding) && encoding.toLowerCase() !== 'identity'
-}
-
-const isDocument = (res, url, pandoc) => {
-  const contentType = getContentType(res.headers)
-  if (contentType === 'application/pdf') return true
-  return Boolean(pandoc) && Boolean(getOfficeFormat({ contentType, url: [res.url, url] }))
-}
-
-const limitBody = (req, url, { maxBodySize, maxDocumentSize, pandoc }) => {
-  const limit = { reached: false }
-  const stop = () => {
-    limit.reached = true
-    req.cancel()
-  }
-  req.on('response', res => {
-    const maxSize = isDocument(res, url, pandoc) ? maxDocumentSize : maxBodySize
-    if (!Number.isFinite(maxSize)) return
-    const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
-    if (announced > maxSize) stop()
-    let received = 0
-    onBytesReadBeforeError(res, chunk => {
-      received += chunk.length
-      if (received > maxSize) stop()
-    })
-  })
-  return limit
 }
 
 const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
