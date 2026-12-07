@@ -7,7 +7,7 @@ const test = require('ava').default
 
 const { recordHtmlBody, limitBody } = require('../src/body')
 
-const URL = 'https://example.com'
+const TARGET_URL = 'https://example.com'
 
 const createRequest = () => {
   const req = new EventEmitter()
@@ -20,7 +20,7 @@ const createRequest = () => {
 
 const respond = req => {
   const res = new PassThrough()
-  res.url = URL
+  res.url = TARGET_URL
   res.statusCode = 200
   res.headers = { 'content-type': 'text/html; charset=utf-8' }
   res.request = { options: { followRedirect: true, throwHttpErrors: true } }
@@ -47,7 +47,7 @@ test('recordHtmlBody keeps the bytes read before got fails and drops what it dra
 
 test('limitBody does not count what got drains after it fails', async t => {
   const req = createRequest()
-  const limit = limitBody(req, URL, { maxBodySize: 8 })
+  const limit = limitBody(req, TARGET_URL, { maxBodySize: 8 })
 
   await readBytesThenFail(respond(req), '<p>read', ' drained</p>')
 
@@ -57,7 +57,7 @@ test('limitBody does not count what got drains after it fails', async t => {
 
 test('limitBody stops once the bytes read pass the limit', async t => {
   const req = createRequest()
-  const limit = limitBody(req, URL, { maxBodySize: 4 })
+  const limit = limitBody(req, TARGET_URL, { maxBodySize: 4 })
 
   await readBytesThenFail(respond(req), '<p>read', '')
 
