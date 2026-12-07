@@ -62,7 +62,7 @@
     "null-prototype-object": "~1.2.7",
     "p-cancelable": "~2.1.0",
     "p-retry": "~4.6.0",
-    "tinyspawn": "~1.5.7",
+    "tinyspawn": "~1.5.12",
     "top-sites": "~1.1.224",
     "unpdf": "~2.2.0"
   },

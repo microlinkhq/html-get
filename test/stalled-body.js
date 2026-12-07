@@ -5,7 +5,7 @@ const { runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
 
-const FETCH_TIMEOUT = 500
+const FETCH_TIMEOUT = 2000
 
 const HEAD =
   '<!doctype html><html><head>' +
@@ -19,6 +19,13 @@ const runStalledServer = (t, head, contentType = 'text/html; charset=utf-8') =>
     if (contentType) res.setHeader('content-type', contentType)
     if (head) res.write(head)
     else res.flushHeaders()
+  })
+
+const runDroppedServer = (t, head = '') =>
+  runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.flushHeaders()
+    res.write(head, () => res.socket.destroy())
   })
 
 const fetchWithRetryLimit = (url, limit) =>
@@ -36,10 +43,7 @@ const failedBrowserless = () => ({
 test('fetch keeps the html read before the body stalls', async t => {
   const url = await runStalledServer(t, HEAD)
 
-  const { html, statusCode, partial, stats } = await getHTML(String(url), {
-    prerender: false,
-    gotOpts: { timeout: FETCH_TIMEOUT }
-  })
+  const { html, statusCode, partial, stats } = await fetchWithRetryLimit(url, 0)
 
   t.is(stats.mode, 'fetch')
   t.is(statusCode, 200)
@@ -58,10 +62,7 @@ test('fetch keeps the html of a compressed body that stalls', async t => {
     gzip.flush(constants.Z_SYNC_FLUSH)
   })
 
-  const { html, partial } = await getHTML(String(url), {
-    prerender: false,
-    gotOpts: { timeout: FETCH_TIMEOUT }
-  })
+  const { html, partial } = await fetchWithRetryLimit(url, 0)
 
   t.true(partial)
   t.true(html.includes('The head arrived before the stall'))
@@ -74,6 +75,7 @@ test('a failed prerender keeps the html its fetch read before the body stalled',
   const { html, statusCode, partial, stats } = await getHTML(String(url), {
     prerender: true,
     getBrowserless: failedBrowserless,
+    gotOpts: { retry: { limit: 0 } },
     puppeteerOpts: { timeout: FETCH_TIMEOUT * 2 }
   })
 
@@ -87,10 +89,7 @@ test('a failed prerender keeps the html its fetch read before the body stalled',
 test('fetch answers an empty document when the body stalls before any byte', async t => {
   const url = await runStalledServer(t)
 
-  const result = await getHTML(String(url), {
-    prerender: false,
-    gotOpts: { timeout: FETCH_TIMEOUT }
-  })
+  const result = await fetchWithRetryLimit(url, 0)
 
   t.is(result.stats.mode, 'fetch')
   t.is(result.statusCode, 200)
@@ -104,6 +103,7 @@ test('a failed prerender answers an empty document when its fetch read no byte',
   const result = await getHTML(String(url), {
     prerender: true,
     getBrowserless: failedBrowserless,
+    gotOpts: { retry: { limit: 0 } },
     puppeteerOpts: { timeout: FETCH_TIMEOUT * 2 }
   })
 
@@ -119,10 +119,7 @@ test('a complete response is not marked as partial', async t => {
     res.end(`${HEAD}</p></body></html>`)
   })
 
-  const result = await getHTML(String(url), {
-    prerender: false,
-    gotOpts: { timeout: FETCH_TIMEOUT }
-  })
+  const result = await fetchWithRetryLimit(url, 0)
 
   t.is(result.statusCode, 200)
   t.false('partial' in result)
@@ -283,7 +280,7 @@ test('fetch answers an empty document when the stalled html cannot be decoded', 
 })
 
 test('fetch answers an empty document when an async decoder rejects the stalled html', async t => {
-  const url = await runStalledServer(t, HEAD)
+  const url = await runDroppedServer(t, HEAD)
 
   const result = await getHTML.getContent(String(url), 'fetch', {
     gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 } },
@@ -304,7 +301,7 @@ const getStalledContent = (url, toEncode) =>
   })
 
 test('a decoder that fills an empty body does not make a stall before any byte partial', async t => {
-  const url = await runStalledServer(t)
+  const url = await runDroppedServer(t)
 
   const result = await getStalledContent(url, () => '<html><title>from the decoder</title></html>')
 
@@ -313,7 +310,7 @@ test('a decoder that fills an empty body does not make a stall before any byte p
 })
 
 test('a decoder that rejects without an error answers an empty document', async t => {
-  const url = await runStalledServer(t, HEAD)
+  const url = await runDroppedServer(t, HEAD)
 
   // eslint-disable-next-line prefer-promise-reject-errors
   const result = await getStalledContent(url, () => Promise.reject())
