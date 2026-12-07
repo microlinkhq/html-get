@@ -331,39 +331,46 @@ const COMPRESSORS = {
   br: () => [zlib.createBrotliCompress(), zlib.constants.BROTLI_OPERATION_FLUSH]
 }
 const server = createServer((_, res) => {
-  res.setHeader('content-type', 'text/html; charset=utf-8')
+  res.setHeader('content-type', workerData.contentType)
   res.setHeader('content-encoding', workerData.encoding)
   const [compressor, flushKind] = COMPRESSORS[workerData.encoding]()
   compressor.pipe(res)
   compressor.write(workerData.head)
   const flood = setInterval(() => {
-    compressor.write('<p>' + Math.random().toString(36).repeat(2000) + '</p>')
+    compressor.write(workerData.flood)
     compressor.flush(flushKind)
   }, 5)
   res.on('close', () => clearInterval(flood))
 }).listen(0, () => parentPort.postMessage(server.address().port))
 `
 
-const runFloodingCompressedServer = async (t, encoding) => {
+const UTF8_FLOOD = '<p>' + 'flooded paragraph '.repeat(2000) + '</p>'
+
+const runFloodingCompressedServer = async (
+  t,
+  { encoding, head = HEAD, contentType = 'text/html; charset=utf-8', flood = UTF8_FLOOD }
+) => {
   const worker = new Worker(FLOODING_COMPRESSED_SERVER, {
     eval: true,
-    workerData: { head: HEAD, encoding }
+    workerData: { head, encoding, contentType, flood }
   })
   t.teardown(() => worker.terminate())
   const [port] = await once(worker, 'message')
   return `http://localhost:${port}`
 }
 
-const blockEventLoop = ms => {
-  const end = Date.now() + ms
-  while (Date.now() < end);
-}
+const STALL = 500
+
+const stallAcrossTimeout = () =>
+  setTimeout(() => {
+    const end = Date.now() + STALL
+    while (Date.now() < end);
+  }, FETCH_TIMEOUT - STALL / 2)
 
 for (const encoding of ['gzip', 'deflate', 'br']) {
   test(`fetch keeps the html of a ${encoding} body whose timeout fires with decoded output still queued`, async t => {
-    const url = await runFloodingCompressedServer(t, encoding)
-    const STALL = 500
-    setTimeout(blockEventLoop, FETCH_TIMEOUT - STALL / 2, STALL)
+    const url = await runFloodingCompressedServer(t, { encoding })
+    stallAcrossTimeout()
 
     const { html, statusCode, partial } = await fetchWithRetryLimit(url, 0)
 
@@ -372,3 +379,25 @@ for (const encoding of ['gzip', 'deflate', 'br']) {
     t.true(html.includes('The head arrived before the stall'))
   })
 }
+
+const SHIFT_JIS_NIHONGO = [0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea]
+const SHIFT_JIS_ALIGNED_HEAD = HEAD + ' '
+
+test('fetch keeps a shift_jis body whose timeout fires with decoded output still queued free of replacement characters', async t => {
+  t.is(SHIFT_JIS_ALIGNED_HEAD.length % 2, 0)
+  const url = await runFloodingCompressedServer(t, {
+    encoding: 'gzip',
+    head: SHIFT_JIS_ALIGNED_HEAD,
+    contentType: 'text/html; charset=shift_jis',
+    flood: Buffer.from(Array(4000).fill(SHIFT_JIS_NIHONGO).flat())
+  })
+  stallAcrossTimeout()
+
+  const { html, statusCode, partial } = await fetchWithRetryLimit(url, 0)
+
+  t.is(statusCode, 200)
+  t.true(partial)
+  t.true(html.includes('The head arrived before the stall'))
+  t.true(html.includes('日本語'))
+  t.false(html.includes('\uFFFD'))
+})

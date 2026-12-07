@@ -52,17 +52,18 @@ const resolvesWithBody = res => isResponseOk(res) || !res.request.options.throwH
 const resolvesWithHtml = res =>
   HTML_DOCUMENT_TYPES.includes(getContentType(res.headers)) && resolvesWithBody(res)
 
+const onBytesReadBeforeError = (res, listener) =>
+  res.on('data', chunk => {
+    if (Buffer.isBuffer(chunk)) listener(chunk)
+  })
+
 const recordHtmlBody = req => {
   let chunks = []
   req.on('request', () => {
     chunks = []
   })
   req.on('response', res => {
-    if (resolvesWithHtml(res)) {
-      res.on('data', chunk => {
-        if (Buffer.isBuffer(chunk)) chunks.push(chunk)
-      })
-    }
+    if (resolvesWithHtml(res)) onBytesReadBeforeError(res, chunk => chunks.push(chunk))
   })
   return () => Buffer.concat(chunks)
 }
@@ -90,7 +91,7 @@ const limitBody = (req, url, { maxBodySize, maxDocumentSize, pandoc }) => {
     const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
     if (announced > maxSize) stop()
     let received = 0
-    res.on('data', chunk => {
+    onBytesReadBeforeError(res, chunk => {
       received += chunk.length
       if (received > maxSize) stop()
     })
