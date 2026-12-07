@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.30.4 (2026-12-07)
+
+
+### Bug Fixes
+
+* **fetch:** keep only raw bytes when a compressed body is cut ([#332](https://github.com/microlinkhq/html-get/issues/332)) ([5634ebc](https://github.com/microlinkhq/html-get/commit/5634ebc6e33373c9cf28207fc6ea5932186d7e13))
+
 ### 2.30.3 (2026-12-07)
 
 
