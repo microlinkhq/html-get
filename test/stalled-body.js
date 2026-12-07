@@ -1,6 +1,8 @@
 'use strict'
 
 const { createGzip, constants } = require('zlib')
+const { Worker } = require('worker_threads')
+const { once } = require('events')
 const { runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
@@ -318,3 +320,55 @@ test('a decoder that rejects without an error answers an empty document', async 
   t.is(result.statusCode, 200)
   t.false('partial' in result)
 })
+
+const FLOODING_COMPRESSED_SERVER = `
+const { createServer } = require('http')
+const zlib = require('zlib')
+const { parentPort, workerData } = require('worker_threads')
+const COMPRESSORS = {
+  gzip: () => [zlib.createGzip(), zlib.constants.Z_SYNC_FLUSH],
+  deflate: () => [zlib.createDeflate(), zlib.constants.Z_SYNC_FLUSH],
+  br: () => [zlib.createBrotliCompress(), zlib.constants.BROTLI_OPERATION_FLUSH]
+}
+const server = createServer((_, res) => {
+  res.setHeader('content-type', 'text/html; charset=utf-8')
+  res.setHeader('content-encoding', workerData.encoding)
+  const [compressor, flushKind] = COMPRESSORS[workerData.encoding]()
+  compressor.pipe(res)
+  compressor.write(workerData.head)
+  const flood = setInterval(() => {
+    compressor.write('<p>' + Math.random().toString(36).repeat(2000) + '</p>')
+    compressor.flush(flushKind)
+  }, 5)
+  res.on('close', () => clearInterval(flood))
+}).listen(0, () => parentPort.postMessage(server.address().port))
+`
+
+const runFloodingCompressedServer = async (t, encoding) => {
+  const worker = new Worker(FLOODING_COMPRESSED_SERVER, {
+    eval: true,
+    workerData: { head: HEAD, encoding }
+  })
+  t.teardown(() => worker.terminate())
+  const [port] = await once(worker, 'message')
+  return `http://localhost:${port}`
+}
+
+const blockEventLoop = ms => {
+  const end = Date.now() + ms
+  while (Date.now() < end);
+}
+
+for (const encoding of ['gzip', 'deflate', 'br']) {
+  test(`fetch keeps the html of a ${encoding} body whose timeout fires with decoded output still queued`, async t => {
+    const url = await runFloodingCompressedServer(t, encoding)
+    const STALL = 500
+    setTimeout(blockEventLoop, FETCH_TIMEOUT - STALL / 2, STALL)
+
+    const { html, statusCode, partial } = await fetchWithRetryLimit(url, 0)
+
+    t.is(statusCode, 200)
+    t.true(partial)
+    t.true(html.includes('The head arrived before the stall'))
+  })
+}

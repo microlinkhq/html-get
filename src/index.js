@@ -59,7 +59,9 @@ const recordHtmlBody = req => {
   })
   req.on('response', res => {
     if (resolvesWithHtml(res)) {
-      res.on('data', chunk => chunks.push(chunk))
+      res.on('data', chunk => {
+        if (Buffer.isBuffer(chunk)) chunks.push(chunk)
+      })
     }
   })
   return () => Buffer.concat(chunks)
