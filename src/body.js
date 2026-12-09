@@ -40,20 +40,21 @@ const isDocument = (res, url, pandoc) => {
 }
 
 const limitBody = (req, url, { maxBodySize, maxDocumentSize, pandoc }) => {
-  const limit = { reached: false }
-  const stop = () => {
+  const limit = { reached: false, response: undefined }
+  const stop = res => {
     limit.reached = true
+    limit.response = res
     req.cancel()
   }
   req.on('response', res => {
     const maxSize = isDocument(res, url, pandoc) ? maxDocumentSize : maxBodySize
     if (!Number.isFinite(maxSize)) return
     const announced = isEncoded(res.headers) ? NaN : getContentLength(res.headers)
-    if (announced > maxSize) stop()
+    if (announced > maxSize) stop(res)
     let received = 0
     onBytesReadBeforeError(res, chunk => {
       received += chunk.length
-      if (received > maxSize) stop()
+      if (received > maxSize) stop(res)
     })
   })
   return limit
