@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.30.5 (2026-12-09)
+
+
+### Bug Fixes
+
+* answer a cut body with the response that was cut ([#333](https://github.com/microlinkhq/html-get/issues/333)) ([45d711e](https://github.com/microlinkhq/html-get/commit/45d711e5c7a7bf7247202e0653f6cfb5c9f7c153))
+
 ### 2.30.4 (2026-12-07)
 
 
