@@ -409,3 +409,36 @@ test.serial('a compressed page is measured decoded, not by its content-length', 
   t.is(partial, undefined)
   t.true(html.includes('last paragraph'))
 })
+
+test.serial(
+  'an html page cut after got retried it answers the status of the attempt it read',
+  async t => {
+    let hits = 0
+    const url = await runServer(t, (_, res) => {
+      hits++
+      if (hits === 1) {
+        res.writeHead(503, { 'content-type': 'text/plain', 'x-attempt': 'first' })
+        return res.end('busy')
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-attempt': 'second' })
+      res.write('<html><head><title>Retried</title></head><body>')
+      res.end('x'.repeat(MAX_BODY_SIZE * 2) + '</body></html>')
+    })
+
+    const { html, statusCode, headers, partial } = await fetchWithLimit(url, {
+      gotOpts: {
+        retry: {
+          limit: 1,
+          statusCodes: [503],
+          calculateDelay: ({ attemptCount }) => (attemptCount <= 1 ? 1 : 0)
+        }
+      }
+    })
+
+    t.is(hits, 2)
+    t.true(partial)
+    t.is(statusCode, 200)
+    t.is(headers['x-attempt'], 'second')
+    t.true(html.includes('<title>Retried</title>'))
+  }
+)
