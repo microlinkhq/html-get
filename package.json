@@ -67,12 +67,12 @@
     "unpdf": "~2.2.0"
   },
   "devDependencies": {
-    "@browserless/test": "~15.0.11",
+    "@browserless/test": "latest",
     "@commitlint/cli": "latest",
     "@commitlint/config-conventional": "latest",
     "async-listen": "latest",
     "ava": "latest",
-    "browserless": "~15.0.11",
+    "browserless": "latest",
     "c8": "latest",
     "ci-publish": "latest",
     "finepack": "latest",
