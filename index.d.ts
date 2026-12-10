@@ -198,7 +198,7 @@ declare namespace htmlGet {
  * Main function to get HTML from a URL
  */
 declare function htmlGet(
-  targetUrl: string,
+  targetUrl: string | URL,
   options?: htmlGet.HtmlGetOptions
 ): PCancelable<htmlGet.HtmlGetResult>
 
