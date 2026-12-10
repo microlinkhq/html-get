@@ -52,5 +52,8 @@ getHTML('https://example.com', { maxDocumentSize: '256MB' })
 
 // @ts-expect-error documentTimeout is a number of milliseconds
 getHTML('https://example.com', { documentTimeout: '60s' })
+
+getHTML(new URL('https://example.com'))
+
 // @ts-expect-error without toEncode, fetch mode drops the response
 getHTML.getContent('https://example.com', 'fetch', {})

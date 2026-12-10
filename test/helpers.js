@@ -17,15 +17,14 @@ const createHeaders = name => contentType => ({
   [name]: contentType
 })
 
-const closeServer = server =>
-  require('util').promisify(server.close.bind(server))()
+const closeServer = server => require('util').promisify(server.close.bind(server))()
 
-const fixture = name =>
-  fs.readFileSync(path.join(__dirname, '/fixtures/', name))
+const fixture = name => fs.readFileSync(path.join(__dirname, '/fixtures/', name))
 
 const runServer = async (t, fn) => {
   const server = createServer(fn)
   const url = await listen(server)
+  url.hostname = '127.0.0.1'
   t.teardown(() => closeServer(server))
   return url
 }
@@ -36,8 +35,7 @@ const runFixtureServer = async (t, fixturePath) =>
     res.end(fixture(fixturePath))
   })
 
-const prettyHtml = html =>
-  pretty(html, { ocd: true }).replace(dateRegex(), '{DATE}')
+const prettyHtml = html => pretty(html, { ocd: true }).replace(dateRegex(), '{DATE}')
 
 module.exports = {
   createHeaders,

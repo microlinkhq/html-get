@@ -530,7 +530,7 @@ const getContent = PCancelable.fn(
 
 module.exports = PCancelable.fn(
   async (
-    targetUrl,
+    input,
     {
       documentTimeout,
       encoding = 'utf-8',
@@ -557,6 +557,7 @@ module.exports = PCancelable.fn(
       )
     }
 
+    const targetUrl = String(input)
     const toEncode = htmlEncode(encoding)
     const reqMode = getMode(targetUrl, { prerender })
 

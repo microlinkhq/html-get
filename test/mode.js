@@ -5,7 +5,10 @@ const { getBrowserContext, runServer, test } = require('./helpers')
 const getHTML = require('../src')
 
 test('`{ prerender: true }`', async t => {
-  const url = 'https://example.com'
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end('<!doctype html><title>.</title>')
+  })
   const { stats } = await getHTML(url, {
     getBrowserless: () => getBrowserContext(t)
   })
