@@ -18,7 +18,7 @@ declare namespace htmlGet {
     redirects: Array<{ statusCode: number; url: string }>
     /** Set when the body stopped arriving (a timeout, a dropped connection or `maxBodySize`): `html` is what arrived before it */
     partial?: true
-    /** The body of an HTTP error the fetch got, decoded like `html`, which stays empty: for detecting a block page without extracting from it */
+    /** The body of an HTTP error the fetch got, decoded like `html`, which holds none of it: for detecting a block page without extracting from it */
     errorHtml?: string
     /** Statistics about the request */
     stats: {

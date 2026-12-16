@@ -201,6 +201,23 @@ test('a fetch answered with an http error over the body limit has no error html'
   t.false('errorHtml' in result)
 })
 
+test('a document answered with an http error is bound by the document limit', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 403
+    res.setHeader('content-type', 'application/pdf')
+    res.end(`<!doctype html><title>blocked</title>${'x'.repeat(1024)}`)
+  })
+  const fetchDocument = opts =>
+    getHTML(String(url), { prerender: false, mutool: false, maxBodySize: 64, ...opts })
+
+  const underDocumentLimit = await fetchDocument({ maxDocumentSize: 4096 })
+  const overDocumentLimit = await fetchDocument({ maxDocumentSize: 64 })
+
+  t.true(underDocumentLimit.errorHtml.includes('<title>blocked</title>'))
+  t.is(overDocumentLimit.statusCode, 403)
+  t.false('errorHtml' in overDocumentLimit)
+})
+
 test('a fetch answered with an http error that cannot be decoded has no error html', async t => {
   const url = await runServer(t, (_, res) => {
     res.statusCode = 403
