@@ -90,7 +90,7 @@ test('prerender 4xx is kept when fetch is also unsuccessful', async t => {
   t.true(html.includes('The request could not be satisfied'))
 })
 
-test('a failed prerender keeps the headers of the http error the fetch got', async t => {
+test('a failed prerender keeps the headers and the body of the http error the fetch got', async t => {
   const url = await runServer(t, (_, res) => {
     res.statusCode = 403
     res.setHeader('cf-mitigated', 'challenge')
