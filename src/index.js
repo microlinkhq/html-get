@@ -47,12 +47,12 @@ const inheritRequestFragment = (options, response) => {
 
 const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
 
-const encodeReadHtml = async (body, res, toEncode) => {
+const encodeBody = async (body, res, toEncode) => {
   if (body.length === 0) return
   try {
     return await toEncode(body, res.headers['content-type'])
   } catch (encodeError) {
-    debug('fetch:partial:error', {
+    debug('fetch:encode:error', {
       url: res.url,
       message: encodeError?.message || encodeError
     })
@@ -215,22 +215,27 @@ const fetch = PCancelable.fn(
         message: error.message || error,
         reflect
       })
+      const errorHtml =
+        error instanceof got.HTTPError
+          ? await encodeBody(response.body, response, toEncode)
+          : undefined
       const answer = {
         url: response ? response.url : url,
         headers: response ? response.headers : {},
         statusCode: response ? response.statusCode : undefined,
-        redirects
+        redirects,
+        ...(errorHtml && { errorHtml })
       }
       const readHtml =
         limited || isBodyCut(error)
-          ? await encodeReadHtml(readHtmlBody(), response, toEncode)
+          ? await encodeBody(readHtmlBody(), response, toEncode)
           : undefined
       if (readHtml) {
         debug('fetch:partial', { url, bytes: Buffer.byteLength(readHtml), reflect })
         return { ...answer, html: readHtml, partial: true, mode: 'fetch' }
       }
       return reflect && !limited
-        ? { isRejected: true, error, ...answer }
+        ? { isRejected: true, ...answer }
         : { ...answer, html: '', mode: 'fetch' }
     } finally {
       await removeTemporalFiles(temporalFiles)
@@ -327,16 +332,7 @@ const prerender = PCancelable.fn(
       data = dataProps
     }
 
-    return isFetchResRejected
-      ? {
-          headers: data.headers,
-          html: '',
-          url: data.url,
-          mode: 'prerender',
-          statusCode: data.statusCode,
-          redirects: data.redirects
-        }
-      : data
+    return isFetchResRejected ? { ...data, html: '', mode: 'prerender' } : data
   }
 )
 

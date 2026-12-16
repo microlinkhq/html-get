@@ -4,6 +4,8 @@ const { getBrowserContext, runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
 
+const NO_RETRY = { retry: { limit: 0 } }
+
 test('`{ prerender: true }`', async t => {
   const url = await runServer(t, (_, res) => {
     res.setHeader('content-type', 'text/html')
@@ -88,7 +90,7 @@ test('prerender 4xx is kept when fetch is also unsuccessful', async t => {
   t.true(html.includes('The request could not be satisfied'))
 })
 
-test('a failed prerender keeps the headers of the http error the fetch got', async t => {
+test('a failed prerender keeps the headers and the body of the http error the fetch got', async t => {
   const url = await runServer(t, (_, res) => {
     res.statusCode = 403
     res.setHeader('cf-mitigated', 'challenge')
@@ -102,7 +104,7 @@ test('a failed prerender keeps the headers of the http error the fetch got', asy
     }
   })
 
-  const { stats, headers, statusCode } = await getHTML(String(url), {
+  const { stats, headers, statusCode, html, errorHtml } = await getHTML(String(url), {
     prerender: true,
     getBrowserless: emptyBrowserless
   })
@@ -110,6 +112,8 @@ test('a failed prerender keeps the headers of the http error the fetch got', asy
   t.is(stats.mode, 'prerender')
   t.is(statusCode, 403)
   t.is(headers['cf-mitigated'], 'challenge')
+  t.false(html.includes('Canva'))
+  t.true(errorHtml.includes('<title>Canva</title>'))
 })
 
 test('a failed prerender falls back to a successful fetch', async t => {
@@ -146,4 +150,83 @@ test.skip('prerender error fallback into fetch mode', async t => {
   })
   t.true(!!html)
   t.is(stats.mode, 'fetch')
+})
+
+test('a fetch answered with an http error keeps its body apart from the html', async t => {
+  const blockPage =
+    '<!doctype html><title>Attention Required! | Cloudflare</title><h1 data-translate="block_headline">Sorry, you have been blocked</h1>'
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 403
+    res.setHeader('content-type', 'text/html')
+    res.end(blockPage)
+  })
+
+  const { stats, html, errorHtml, statusCode } = await getHTML(String(url), { prerender: false })
+
+  t.is(stats.mode, 'fetch')
+  t.is(statusCode, 403)
+  t.false(html.includes('block_headline'))
+  t.true(errorHtml.includes('data-translate="block_headline"'))
+})
+
+test('a fetch answered with an empty http error has no error html', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 500
+    res.end()
+  })
+
+  const result = await getHTML(String(url), { prerender: false, gotOpts: NO_RETRY })
+
+  t.is(result.statusCode, 500)
+  t.false('errorHtml' in result)
+})
+
+test('a fetch that never got an answer has no error html', async t => {
+  const result = await getHTML('http://127.0.0.1:1/', { prerender: false, gotOpts: NO_RETRY })
+
+  t.is(result.statusCode, undefined)
+  t.false('errorHtml' in result)
+})
+
+test('a fetch answered with an http error over the body limit has no error html', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 403
+    res.setHeader('content-type', 'text/html')
+    res.end(`<!doctype html><title>blocked</title>${'x'.repeat(1024)}`)
+  })
+
+  const result = await getHTML(String(url), { prerender: false, maxBodySize: 64 })
+
+  t.is(result.statusCode, 403)
+  t.false('errorHtml' in result)
+})
+
+test('a document answered with an http error is bound by the document limit', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 403
+    res.setHeader('content-type', 'application/pdf')
+    res.end(`<!doctype html><title>blocked</title>${'x'.repeat(1024)}`)
+  })
+  const fetchDocument = opts =>
+    getHTML(String(url), { prerender: false, mutool: false, maxBodySize: 64, ...opts })
+
+  const underDocumentLimit = await fetchDocument({ maxDocumentSize: 4096 })
+  const overDocumentLimit = await fetchDocument({ maxDocumentSize: 64 })
+
+  t.true(underDocumentLimit.errorHtml.includes('<title>blocked</title>'))
+  t.is(overDocumentLimit.statusCode, 403)
+  t.false('errorHtml' in overDocumentLimit)
+})
+
+test('a fetch answered with an http error that cannot be decoded has no error html', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 403
+    res.setHeader('content-type', 'text/html; charset=x-unknown-charset')
+    res.end('<!doctype html><title>blocked</title>')
+  })
+
+  const result = await getHTML(String(url), { prerender: false })
+
+  t.is(result.statusCode, 403)
+  t.false('errorHtml' in result)
 })

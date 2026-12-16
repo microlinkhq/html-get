@@ -23,8 +23,9 @@ const runStalledServer = (t, head, contentType = 'text/html; charset=utf-8') =>
     else res.flushHeaders()
   })
 
-const runDroppedServer = (t, head = '') =>
+const runDroppedServer = (t, head = '', statusCode = 200) =>
   runServer(t, (_, res) => {
+    res.statusCode = statusCode
     res.setHeader('content-type', 'text/html; charset=utf-8')
     res.flushHeaders()
     res.write(head, () => res.socket.destroy())
@@ -194,6 +195,18 @@ test('fetch drops the html of a stalled http error, as it does for a complete on
 
   t.is(result.statusCode, 404)
   t.false('partial' in result)
+  t.false('errorHtml' in result)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
+
+test('fetch has no error html for an http error dropped before its body ended', async t => {
+  const url = await runDroppedServer(t, HEAD, 403)
+
+  const result = await fetchWithRetryLimit(url, 0)
+
+  t.is(result.statusCode, 403)
+  t.false('partial' in result)
+  t.false('errorHtml' in result)
   t.false(result.html.includes('The head arrived before the stall'))
 })
 

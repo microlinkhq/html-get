@@ -17,6 +17,7 @@ const status: number | undefined = result.statusCode
 const mode: 'fetch' | 'prerender' = result.stats.mode
 const shadowDOM: boolean = result.stats.shadowDOM
 const partial: true | undefined = result.partial
+const errorHtml: string | undefined = result.errorHtml
 
 const contentOptions: GetContentOptions = { mutool: false, documentTimeout: 60000, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
 const content: HtmlGetContent = await getHTML.getContent('https://example.com', 'fetch', contentOptions)
@@ -32,7 +33,7 @@ const abortTypes: string[] = getHTML.ABORT_TYPES
 const html: string = await getHTML.pdfToHtml(new Uint8Array(), 'https://example.com/a.pdf')
 const extracted: PdfMeta = await getHTML.extractPdf({ url: 'https://example.com/a.pdf', pdf: new Uint8Array() })
 
-console.log(status, mode, shadowDOM, partial, title, meta, pandoc, mutool, paths, flags, numbers, abortTypes, html, extracted)
+console.log(status, mode, shadowDOM, partial, errorHtml, title, meta, pandoc, mutool, paths, flags, numbers, abortTypes, html, extracted)
 
 type HasDefault = 'default' extends keyof typeof getHTML ? true : false
 const hasDefault: HasDefault = false
