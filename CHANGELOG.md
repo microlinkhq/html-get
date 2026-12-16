@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 2.31.0 (2026-12-16)
+
+
+### Features
+
+* **fetch:** keep the body of an http error as errorHtml ([#343](https://github.com/microlinkhq/html-get/issues/343)) ([3303042](https://github.com/microlinkhq/html-get/commit/33030427e757b72ffd0d2b66ce1a635dd2045008))
+
 ### 2.30.10 (2026-12-11)
 
 ### 2.30.9 (2026-12-10)
