@@ -219,7 +219,7 @@ It's serialized `$ => ({ html: $.html() })` by default.
 
 ### Response
 
-An HTTP error in fetch mode answers an empty `html`, so nothing is extracted from an error page. Its body, decoded the same way, is in `errorHtml`, for telling a block page (such as Cloudflare's "Sorry, you have been blocked") from a plain error. It is missing when the error had no body or no answer arrived.
+An HTTP error the fetch got answers an empty `html`, so nothing is extracted from an error page. That is fetch mode, and prerender mode when the browser fails and the fetch running next to it got the error. Its body, decoded the same way, is in `errorHtml`, for telling a block page (such as Cloudflare's "Sorry, you have been blocked") from a plain error. It is missing when the error had no body, its body was over `maxBodySize` or could not be decoded, or no answer arrived.
 
 ## License
 

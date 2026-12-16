@@ -215,11 +215,16 @@ const fetch = PCancelable.fn(
         message: error.message || error,
         reflect
       })
+      const errorHtml =
+        error instanceof got.HTTPError
+          ? await encodeReadHtml(response.body, response, toEncode)
+          : undefined
       const answer = {
         url: response ? response.url : url,
         headers: response ? response.headers : {},
         statusCode: response ? response.statusCode : undefined,
-        redirects
+        redirects,
+        ...(errorHtml && { errorHtml })
       }
       const readHtml =
         limited || isBodyCut(error)
@@ -229,12 +234,9 @@ const fetch = PCancelable.fn(
         debug('fetch:partial', { url, bytes: Buffer.byteLength(readHtml), reflect })
         return { ...answer, html: readHtml, partial: true, mode: 'fetch' }
       }
-      if (reflect && !limited) return { isRejected: true, error, ...answer }
-      const errorHtml =
-        error instanceof got.HTTPError
-          ? await encodeReadHtml(response.body, response, toEncode)
-          : undefined
-      return { ...answer, html: '', ...(errorHtml && { errorHtml }), mode: 'fetch' }
+      return reflect && !limited
+        ? { isRejected: true, error, ...answer }
+        : { ...answer, html: '', mode: 'fetch' }
     } finally {
       await removeTemporalFiles(temporalFiles)
     }
@@ -318,7 +320,7 @@ const prerender = PCancelable.fn(
       debug('prerender', { url, state: 'success' })
       return payload
     } catch (err) {
-      const { isRejected, ...dataProps } = await fetchRes
+      const { isRejected, error: fetchError, ...dataProps } = await fetchRes
 
       debug('prerender:error', {
         url,
@@ -330,16 +332,7 @@ const prerender = PCancelable.fn(
       data = dataProps
     }
 
-    return isFetchResRejected
-      ? {
-          headers: data.headers,
-          html: '',
-          url: data.url,
-          mode: 'prerender',
-          statusCode: data.statusCode,
-          redirects: data.redirects
-        }
-      : data
+    return isFetchResRejected ? { ...data, html: '', mode: 'prerender' } : data
   }
 )
 
