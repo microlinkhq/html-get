@@ -217,6 +217,10 @@ It determines how HTML should be serialied before returning.
 
 It's serialized `$ => ({ html: $.html() })` by default.
 
+### Response
+
+An HTTP error in fetch mode answers an empty `html`, so nothing is extracted from an error page. Its body, decoded the same way, is in `errorHtml`, for telling a block page (such as Cloudflare's "Sorry, you have been blocked") from a plain error. It is missing when the error had no body or no answer arrived.
+
 ## License
 
 **html-get** © [Microlink](https://microlink.io), released under the [MIT](https://github.com/microlinkhq/html-get/blob/master/LICENSE.md) License.<br>

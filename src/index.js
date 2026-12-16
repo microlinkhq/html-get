@@ -229,9 +229,12 @@ const fetch = PCancelable.fn(
         debug('fetch:partial', { url, bytes: Buffer.byteLength(readHtml), reflect })
         return { ...answer, html: readHtml, partial: true, mode: 'fetch' }
       }
-      return reflect && !limited
-        ? { isRejected: true, error, ...answer }
-        : { ...answer, html: '', mode: 'fetch' }
+      if (reflect && !limited) return { isRejected: true, error, ...answer }
+      const errorHtml =
+        error instanceof got.HTTPError
+          ? await encodeReadHtml(response.body, response, toEncode)
+          : undefined
+      return { ...answer, html: '', ...(errorHtml && { errorHtml }), mode: 'fetch' }
     } finally {
       await removeTemporalFiles(temporalFiles)
     }

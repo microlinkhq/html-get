@@ -147,3 +147,39 @@ test.skip('prerender error fallback into fetch mode', async t => {
   t.true(!!html)
   t.is(stats.mode, 'fetch')
 })
+
+test('a fetch answered with an http error keeps its body apart from the html', async t => {
+  const blockPage =
+    '<!doctype html><title>Attention Required! | Cloudflare</title><h1 data-translate="block_headline">Sorry, you have been blocked</h1>'
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 403
+    res.setHeader('content-type', 'text/html')
+    res.end(blockPage)
+  })
+
+  const { stats, html, errorHtml, statusCode } = await getHTML(String(url), { prerender: false })
+
+  t.is(stats.mode, 'fetch')
+  t.is(statusCode, 403)
+  t.false(html.includes('block_headline'))
+  t.true(errorHtml.includes('data-translate="block_headline"'))
+})
+
+test('a fetch answered with an empty http error has no error html', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 500
+    res.end()
+  })
+
+  const result = await getHTML(String(url), { prerender: false })
+
+  t.is(result.statusCode, 500)
+  t.false('errorHtml' in result)
+})
+
+test('a fetch that never got an answer has no error html', async t => {
+  const result = await getHTML('http://127.0.0.1:1/', { prerender: false })
+
+  t.is(result.statusCode, undefined)
+  t.false('errorHtml' in result)
+})
