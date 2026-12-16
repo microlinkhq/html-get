@@ -235,7 +235,7 @@ const fetch = PCancelable.fn(
         return { ...answer, html: readHtml, partial: true, mode: 'fetch' }
       }
       return reflect && !limited
-        ? { isRejected: true, error, ...answer }
+        ? { isRejected: true, ...answer }
         : { ...answer, html: '', mode: 'fetch' }
     } finally {
       await removeTemporalFiles(temporalFiles)
@@ -320,7 +320,7 @@ const prerender = PCancelable.fn(
       debug('prerender', { url, state: 'success' })
       return payload
     } catch (err) {
-      const { isRejected, error: fetchError, ...dataProps } = await fetchRes
+      const { isRejected, ...dataProps } = await fetchRes
 
       debug('prerender:error', {
         url,
