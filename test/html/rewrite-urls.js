@@ -200,6 +200,46 @@ test('keeps rewriting the other url attributes on an element', t => {
   t.true(output.includes('href="/img.svg"'))
 })
 
+const rewriteBody = body =>
+  require('../../src/html')({
+    rewriteUrls: true,
+    url: 'https://example.com/dir/page?id=1',
+    html: `<!DOCTYPE html><html><head></head><body>${body}</body></html>`,
+    headers: { 'content-type': 'text/html; charset=utf-8' }
+  })
+
+for (const [name, value] of [
+  ['an empty', ''],
+  ['a blank', ' \n ']
+]) {
+  test(`${name} resource attribute is not rewritten into the page URL`, t => {
+    const $ = rewriteBody(`
+      <video src="${value}" poster="${value}"><source src="${value}" type="video/mp4"></video>
+      <img src="${value}"><iframe src="${value}"></iframe><object data="${value}"></object>
+    `)
+    for (const [selector, attr] of [
+      ['video', 'src'],
+      ['video', 'poster'],
+      ['source', 'src'],
+      ['img', 'src'],
+      ['iframe', 'src'],
+      ['object', 'data']
+    ]) {
+      t.is($(selector).attr(attr), value, `${selector}[${attr}]`)
+    }
+  })
+}
+
+test('an empty link or form target still resolves to the page URL', t => {
+  const $ = rewriteBody(
+    '<a href="">self</a><form action=""><button formaction="">send</button></form>'
+  )
+  const pageUrl = 'https://example.com/dir/page?id=1'
+  t.is($('a').attr('href'), pageUrl)
+  t.is($('form').attr('action'), pageUrl)
+  t.is($('button').attr('formaction'), pageUrl)
+})
+
 test('removes an element when any of its url attributes is local', t => {
   const output = html({
     rewriteUrls: true,
