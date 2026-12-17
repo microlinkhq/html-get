@@ -85,18 +85,23 @@ test('an empty css url is not rewritten into the page url', t => {
     html: `<!DOCTYPE html><html><head><style>
       .a { background: url() }
       .b { background: url( ) }
-      .c { background: url(/x.png) }
+      .c { background: url("") }
+      .d { background: url('') }
+      .e { background: url(" ") }
+      .f { background: url( "" ) }
+      .g { background: url(/x.png) }
     </style></head><body>
       <div style="background:url()"></div>
-      <span style="background:url( )"></span>
+      <span style="background:url(&quot;&quot;)"></span>
     </body></html>`,
     headers: { 'content-type': 'text/html; charset=utf-8' }
   })
   const style = $('style').html()
-  t.true(style.includes('url()'))
-  t.true(style.includes('url( )'))
+  for (const token of ['url()', 'url( )', 'url("")', "url('')", 'url(" ")', 'url( "" )']) {
+    t.true(style.includes(token), token)
+  }
   t.false(style.includes(page))
   t.true(style.includes('https://example.com/x.png'))
   t.is($('div').attr('style'), 'background:url()')
-  t.is($('span').attr('style'), 'background:url( )')
+  t.is($('span').attr('style'), 'background:url("")')
 })
