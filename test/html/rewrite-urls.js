@@ -242,29 +242,25 @@ for (const [name, value] of [
   ['a blank', ' \n ']
 ]) {
   test(`${name} resource attribute is not rewritten into the page URL`, t => {
-    const $ = rewriteBody(`
+    const $ = rewriteDocument(`<!DOCTYPE html><html manifest="${value}"><head></head><body>
       <video src="${value}" poster="${value}"><source src="${value}" type="video/mp4"></video>
       <img src="${value}"><iframe src="${value}"></iframe><object data="${value}"></object>
       <blockquote cite="${value}"></blockquote>
       <menuitem icon="${value}"></menuitem>
       <a ping="${value}">p</a>
-    `)
+    </body></html>`)
     for (const [selector, attr] of RESOURCE_ATTRS) {
-      const view =
-        attr === 'manifest'
-          ? rewriteDocument(
-            `<!DOCTYPE html><html manifest="${value}"><head></head><body></body></html>`
-          )
-          : $
-      t.is(view(selector).attr(attr), value, `${selector}[${attr}]`)
+      t.is($(selector).attr(attr), value, `${selector}[${attr}]`)
     }
   })
 }
 
 test('an empty or blank link or form target still resolves to the page URL', t => {
   for (const value of ['', ' \n ']) {
+    const $ = rewriteBody(
+      `<a href="${value}">self</a><form action="${value}"><button formaction="${value}">send</button></form>`
+    )
     for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
-      const $ = rewriteBody(`<${selector} ${attr}="${value}"></${selector}>`)
       t.is($(selector).attr(attr), PAGE_URL, `${selector}[${attr}]`)
     }
   }
