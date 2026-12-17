@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.31.2 (2026-12-17)
+
+
+### Bug Fixes
+
+* **html:** leave an empty src, poster or data out of url rewriting ([#344](https://github.com/microlinkhq/html-get/issues/344)) ([bdac20e](https://github.com/microlinkhq/html-get/commit/bdac20e242d296f69fa2e18db26723cb4304769a))
+
 ### 2.31.1 (2026-12-17)
 
 ## 2.31.0 (2026-12-16)
