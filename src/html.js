@@ -133,12 +133,16 @@ forEach(URL_TAGS, (tagNames, urlAttr) =>
 
 const URL_TAGS_SELECTOR = Object.keys(URL_ATTRS_BY_TAG).join(',')
 
+const EMPTY_IS_DOCUMENT_URL = new Set(['action', 'formaction', 'href'])
+
+const pointsNowhere = (urlAttr, value) => value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr)
+
 const rewriteHtmlUrls = ({ $, url }) => {
   $(URL_TAGS_SELECTOR).each(function () {
     const el = $(this)
     for (const urlAttr of URL_ATTRS_BY_TAG[this.tagName]) {
       const attr = el.attr(urlAttr)
-      if (typeof attr !== 'string') continue
+      if (typeof attr !== 'string' || pointsNowhere(urlAttr, attr)) continue
       try {
         const urlObj = new URL(attr, url)
         if (!urlObj.protocol.startsWith('http')) continue
@@ -152,6 +156,16 @@ const rewriteHtmlUrls = ({ $, url }) => {
   })
 }
 
+const blankCssUrl = value => {
+  const trimmed = value.trim()
+  const quote = trimmed[0]
+  const unquoted =
+    (quote === '"' || quote === "'") && trimmed.length > 1 && trimmed.endsWith(quote)
+      ? trimmed.slice(1, -1)
+      : trimmed
+  return unquoted.trim() === ''
+}
+
 const replaceCssUrls = (url, stylesheet) => {
   const cssUrls = Array.from(execall(cssUrl(), stylesheet)).reduce((acc, match) => {
     match.subMatches.forEach(match => acc.add(match))
@@ -159,7 +173,7 @@ const replaceCssUrls = (url, stylesheet) => {
   }, new Set())
 
   cssUrls.forEach(cssUrl => {
-    if (/^(?:https?|data):/.test(cssUrl)) return
+    if (/^(?:https?|data):/.test(cssUrl) || blankCssUrl(cssUrl)) return
     try {
       const absoluteUrl = new URL(cssUrl, url).toString()
       stylesheet = stylesheet.replaceAll(`url(${cssUrl})`, `url(${absoluteUrl})`)

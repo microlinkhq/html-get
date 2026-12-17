@@ -200,6 +200,72 @@ test('keeps rewriting the other url attributes on an element', t => {
   t.true(output.includes('href="/img.svg"'))
 })
 
+const PAGE_URL = 'https://example.com/dir/page?id=1'
+
+const RESOURCE_ATTRS = [
+  ['video', 'src'],
+  ['video', 'poster'],
+  ['source', 'src'],
+  ['img', 'src'],
+  ['iframe', 'src'],
+  ['object', 'data'],
+  ['blockquote', 'cite'],
+  ['menuitem', 'icon'],
+  ['a', 'ping'],
+  ['html', 'manifest']
+]
+
+const DOCUMENT_URL_ATTRS = [
+  ['a', 'href'],
+  ['form', 'action'],
+  ['button', 'formaction']
+]
+
+const rewriteDocument = document =>
+  require('../../src/html')({
+    rewriteUrls: true,
+    url: PAGE_URL,
+    html: document,
+    headers: { 'content-type': 'text/html; charset=utf-8' }
+  })
+
+const rewriteBody = body =>
+  rewriteDocument(`<!DOCTYPE html><html><head></head><body>${body}</body></html>`)
+
+test('empty and document-url cases cover every attribute the rewriter walks', t => {
+  const covered = [...RESOURCE_ATTRS, ...DOCUMENT_URL_ATTRS].map(([, attr]) => attr)
+  t.deepEqual(Object.keys(require('html-urls').TAGS).sort(), [...new Set(covered)].sort())
+})
+
+for (const [name, value] of [
+  ['an empty', ''],
+  ['a blank', ' \n ']
+]) {
+  test(`${name} resource attribute is not rewritten into the page URL`, t => {
+    const $ = rewriteDocument(`<!DOCTYPE html><html manifest="${value}"><head></head><body>
+      <video src="${value}" poster="${value}"><source src="${value}" type="video/mp4"></video>
+      <img src="${value}"><iframe src="${value}"></iframe><object data="${value}"></object>
+      <blockquote cite="${value}"></blockquote>
+      <menuitem icon="${value}"></menuitem>
+      <a ping="${value}">p</a>
+    </body></html>`)
+    for (const [selector, attr] of RESOURCE_ATTRS) {
+      t.is($(selector).attr(attr), value, `${selector}[${attr}]`)
+    }
+  })
+}
+
+test('an empty or blank link or form target still resolves to the page URL', t => {
+  for (const value of ['', ' \n ']) {
+    const $ = rewriteBody(
+      `<a href="${value}">self</a><form action="${value}"><button formaction="${value}">send</button></form>`
+    )
+    for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
+      t.is($(selector).attr(attr), PAGE_URL, `${selector}[${attr}]`)
+    }
+  }
+})
+
 test('removes an element when any of its url attributes is local', t => {
   const output = html({
     rewriteUrls: true,
