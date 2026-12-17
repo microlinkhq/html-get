@@ -44,10 +44,7 @@ test('rewrites relative URLs inside stylesheet', t => {
     }
   })
 
-  const results = execall(
-    /https:\/\/kikobeats.com\/images\/microlink\.jpg/g,
-    output
-  )
+  const results = execall(/https:\/\/kikobeats.com\/images\/microlink\.jpg/g, output)
 
   t.is(results.length, 2)
   t.snapshot(prettyHtml(output))
@@ -78,4 +75,28 @@ test('rewrites non-root-relative CSS URLs', t => {
   t.true(output.includes('https://example.com/blog/icons/star.png'))
   t.true(output.includes('https://example.com/assets/logo.svg'))
   t.snapshot(prettyHtml(output))
+})
+
+test('an empty css url is not rewritten into the page url', t => {
+  const page = 'https://example.com/dir/page?id=1'
+  const $ = require('../../src/html')({
+    rewriteUrls: true,
+    url: page,
+    html: `<!DOCTYPE html><html><head><style>
+      .a { background: url() }
+      .b { background: url( ) }
+      .c { background: url(/x.png) }
+    </style></head><body>
+      <div style="background:url()"></div>
+      <span style="background:url( )"></span>
+    </body></html>`,
+    headers: { 'content-type': 'text/html; charset=utf-8' }
+  })
+  const style = $('style').html()
+  t.true(style.includes('url()'))
+  t.true(style.includes('url( )'))
+  t.false(style.includes(page))
+  t.true(style.includes('https://example.com/x.png'))
+  t.is($('div').attr('style'), 'background:url()')
+  t.is($('span').attr('style'), 'background:url( )')
 })

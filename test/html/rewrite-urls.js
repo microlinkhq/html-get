@@ -200,13 +200,42 @@ test('keeps rewriting the other url attributes on an element', t => {
   t.true(output.includes('href="/img.svg"'))
 })
 
-const rewriteBody = body =>
+const PAGE_URL = 'https://example.com/dir/page?id=1'
+
+const RESOURCE_ATTRS = [
+  ['video', 'src'],
+  ['video', 'poster'],
+  ['source', 'src'],
+  ['img', 'src'],
+  ['iframe', 'src'],
+  ['object', 'data'],
+  ['blockquote', 'cite'],
+  ['menuitem', 'icon'],
+  ['a', 'ping'],
+  ['html', 'manifest']
+]
+
+const DOCUMENT_URL_ATTRS = [
+  ['a', 'href'],
+  ['form', 'action'],
+  ['button', 'formaction']
+]
+
+const rewriteDocument = document =>
   require('../../src/html')({
     rewriteUrls: true,
-    url: 'https://example.com/dir/page?id=1',
-    html: `<!DOCTYPE html><html><head></head><body>${body}</body></html>`,
+    url: PAGE_URL,
+    html: document,
     headers: { 'content-type': 'text/html; charset=utf-8' }
   })
+
+const rewriteBody = body =>
+  rewriteDocument(`<!DOCTYPE html><html><head></head><body>${body}</body></html>`)
+
+test('empty and document-url cases cover every attribute the rewriter walks', t => {
+  const covered = [...RESOURCE_ATTRS, ...DOCUMENT_URL_ATTRS].map(([, attr]) => attr)
+  t.deepEqual(Object.keys(require('html-urls').TAGS).sort(), [...new Set(covered)].sort())
+})
 
 for (const [name, value] of [
   ['an empty', ''],
@@ -216,28 +245,29 @@ for (const [name, value] of [
     const $ = rewriteBody(`
       <video src="${value}" poster="${value}"><source src="${value}" type="video/mp4"></video>
       <img src="${value}"><iframe src="${value}"></iframe><object data="${value}"></object>
+      <blockquote cite="${value}"></blockquote>
+      <menuitem icon="${value}"></menuitem>
+      <a ping="${value}">p</a>
     `)
-    for (const [selector, attr] of [
-      ['video', 'src'],
-      ['video', 'poster'],
-      ['source', 'src'],
-      ['img', 'src'],
-      ['iframe', 'src'],
-      ['object', 'data']
-    ]) {
-      t.is($(selector).attr(attr), value, `${selector}[${attr}]`)
+    for (const [selector, attr] of RESOURCE_ATTRS) {
+      const view =
+        attr === 'manifest'
+          ? rewriteDocument(
+            `<!DOCTYPE html><html manifest="${value}"><head></head><body></body></html>`
+          )
+          : $
+      t.is(view(selector).attr(attr), value, `${selector}[${attr}]`)
     }
   })
 }
 
-test('an empty link or form target still resolves to the page URL', t => {
-  const $ = rewriteBody(
-    '<a href="">self</a><form action=""><button formaction="">send</button></form>'
-  )
-  const pageUrl = 'https://example.com/dir/page?id=1'
-  t.is($('a').attr('href'), pageUrl)
-  t.is($('form').attr('action'), pageUrl)
-  t.is($('button').attr('formaction'), pageUrl)
+test('an empty or blank link or form target still resolves to the page URL', t => {
+  for (const value of ['', ' \n ']) {
+    for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
+      const $ = rewriteBody(`<${selector} ${attr}="${value}"></${selector}>`)
+      t.is($(selector).attr(attr), PAGE_URL, `${selector}[${attr}]`)
+    }
+  }
 })
 
 test('removes an element when any of its url attributes is local', t => {

@@ -163,7 +163,7 @@ const replaceCssUrls = (url, stylesheet) => {
   }, new Set())
 
   cssUrls.forEach(cssUrl => {
-    if (/^(?:https?|data):/.test(cssUrl)) return
+    if (/^(?:https?|data):/.test(cssUrl) || cssUrl.trim() === '') return
     try {
       const absoluteUrl = new URL(cssUrl, url).toString()
       stylesheet = stylesheet.replaceAll(`url(${cssUrl})`, `url(${absoluteUrl})`)
