@@ -253,6 +253,23 @@ for (const [prerender, getMode, attempts] of [
   })
 }
 
+test('a 404 the fetch accepted is still retried for its shadow DOM', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 404
+    res.setHeader('content-type', 'text/html')
+    res.end('<!doctype html><title>Not here</title><not-found></not-found>')
+  })
+  const onEvaluate = []
+
+  await getHTML(String(url), {
+    getMode: () => 'fetch',
+    getBrowserless: failingBrowserless(onEvaluate),
+    gotOpts: { throwHttpErrors: false }
+  })
+
+  t.is(onEvaluate.length, 1)
+})
+
 test('a fetch answered with an empty http error has no error html', async t => {
   const url = await runServer(t, (_, res) => {
     res.statusCode = 500
