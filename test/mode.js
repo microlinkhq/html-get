@@ -7,10 +7,10 @@ const getHTML = require('../src')
 const NO_RETRY = { retry: { limit: 0 } }
 
 const failingBrowserless =
-  (onEvaluate = []) =>
+  (attempted = []) =>
     () => ({
       evaluate: () => async url => {
-        onEvaluate.push(url)
+        attempted.push(url)
         throw new Error('empty response')
       }
     })
@@ -239,15 +239,15 @@ for (const [prerender, getMode, attempts] of [
       res.setHeader('content-type', 'text/html')
       res.end('<!doctype html><title>Not here</title><not-found></not-found>')
     })
-    const onEvaluate = []
+    const attempted = []
 
     const { stats, html } = await getHTML(String(url), {
       prerender,
       getMode,
-      getBrowserless: failingBrowserless(onEvaluate)
+      getBrowserless: failingBrowserless(attempted)
     })
 
-    t.is(onEvaluate.length, attempts)
+    t.is(attempted.length, attempts)
     t.true(stats.shadowDOM)
     t.true(html.includes('<title>Not here</title>'))
   })
@@ -259,23 +259,23 @@ test('a 404 the fetch accepted is still retried for its shadow DOM', async t => 
     res.setHeader('content-type', 'text/html')
     res.end('<!doctype html><title>Not here</title><not-found></not-found>')
   })
-  const onEvaluate = []
+  const attempted = []
 
   await getHTML(String(url), {
     getMode: () => 'fetch',
-    getBrowserless: failingBrowserless(onEvaluate),
+    getBrowserless: failingBrowserless(attempted),
     gotOpts: { throwHttpErrors: false }
   })
 
-  t.is(onEvaluate.length, 1)
+  t.is(attempted.length, 1)
 })
 
 test('a prerendered page with shadow DOM is not prerendered again', async t => {
   const url = await runServer(t, (_, res) => res.end())
-  const onEvaluate = []
+  const attempted = []
   const prerenderedBrowserless = () => ({
     evaluate: () => async target => {
-      onEvaluate.push(target)
+      attempted.push(target)
       return {
         headers: { 'content-type': 'text/html' },
         html: '<!doctype html><title>x</title><my-app></my-app>',
@@ -289,7 +289,7 @@ test('a prerendered page with shadow DOM is not prerendered again', async t => {
 
   await getHTML(String(url), { prerender: true, getBrowserless: prerenderedBrowserless })
 
-  t.is(onEvaluate.length, 1)
+  t.is(attempted.length, 1)
 })
 
 test('a fetch answered with an empty http error has no error html', async t => {

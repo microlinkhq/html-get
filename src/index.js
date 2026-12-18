@@ -586,9 +586,13 @@ module.exports = PCancelable.fn(
 
     let shadowDOM = hasShadowDOM($)
 
-    const isHttpError = Boolean(payload.errorHtml)
-
-    if (mode === 'fetch' && !isHttpError && getBrowserless && shadowDOM && prerender !== false) {
+    if (
+      mode === 'fetch' &&
+      !payload.errorHtml &&
+      getBrowserless &&
+      shadowDOM &&
+      prerender !== false
+    ) {
       debug('shadow DOM detected, retrying with prerender', { url: targetUrl })
       const prerenderPromise = getContent(targetUrl, 'prerender', {
         getBrowserless,
