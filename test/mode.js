@@ -169,6 +169,42 @@ test('a fetch answered with an http error keeps its body apart from the html', a
   t.true(errorHtml.includes('data-translate="block_headline"'))
 })
 
+test('a fetch answered with a 404 answers its page as the html', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 404
+    res.setHeader('content-type', 'text/html')
+    res.end('<!doctype html><title>File:Conservatori Girl.jpg - Wikipedia</title>')
+  })
+
+  const { stats, html, statusCode } = await getHTML(String(url), { prerender: false })
+
+  t.is(stats.mode, 'fetch')
+  t.is(statusCode, 404)
+  t.true(html.includes('<title>File:Conservatori Girl.jpg - Wikipedia</title>'))
+})
+
+test('a failed prerender answers the 404 page the fetch got', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 404
+    res.setHeader('content-type', 'text/html')
+    res.end('<!doctype html><title>Not here</title>')
+  })
+
+  const emptyBrowserless = () => ({
+    evaluate: () => async () => {
+      throw new Error('empty response')
+    }
+  })
+
+  const { statusCode, html } = await getHTML(String(url), {
+    prerender: true,
+    getBrowserless: emptyBrowserless
+  })
+
+  t.is(statusCode, 404)
+  t.true(html.includes('<title>Not here</title>'))
+})
+
 test('a fetch answered with an empty http error has no error html', async t => {
   const url = await runServer(t, (_, res) => {
     res.statusCode = 500

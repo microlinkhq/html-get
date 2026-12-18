@@ -219,7 +219,7 @@ It's serialized `$ => ({ html: $.html() })` by default.
 
 ### Response
 
-An HTTP error the fetch got gives an `html` that holds none of the error page, so nothing is extracted from it. That is fetch mode, and prerender mode when the browser fails and the fetch running next to it got the error. Its body, decoded the same way, is in `errorHtml`, for telling a block page (such as Cloudflare's "Sorry, you have been blocked") from a plain error. It holds a complete body only: it is missing when the error had no body, its body was over its size limit (`maxDocumentSize` for a document, `maxBodySize` otherwise), stopped arriving (a timeout or a dropped connection) or could not be decoded, or no answer arrived.
+An HTTP error the fetch got gives an `html` that holds none of the error page, so nothing is extracted from it. That is fetch mode, and prerender mode when the browser fails and the fetch running next to it got the error. A 404 is the exception: its page is the site's own answer, as prerender mode already returns it, so its body is the `html`. The body of any HTTP error, decoded the same way, is in `errorHtml`, for telling a block page (such as Cloudflare's "Sorry, you have been blocked") from a plain error. It holds a complete body only: it is missing when the error had no body, its body was over its size limit (`maxDocumentSize` for a document, `maxBodySize` otherwise), stopped arriving (a timeout or a dropped connection) or could not be decoded, or no answer arrived.
 
 ## License
 
