@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.31.3 (2026-12-18)
+
+
+### Bug Fixes
+
+* **fetch:** answer a 404 page as the html ([#345](https://github.com/microlinkhq/html-get/issues/345)) ([68142f5](https://github.com/microlinkhq/html-get/commit/68142f5f02ecb61af0c6349b4d1f9217e6f54401))
+
 ### 2.31.2 (2026-12-17)
 
 
