@@ -270,6 +270,28 @@ test('a 404 the fetch accepted is still retried for its shadow DOM', async t => 
   t.is(onEvaluate.length, 1)
 })
 
+test('a prerendered page with shadow DOM is not prerendered again', async t => {
+  const url = await runServer(t, (_, res) => res.end())
+  const onEvaluate = []
+  const prerenderedBrowserless = () => ({
+    evaluate: () => async target => {
+      onEvaluate.push(target)
+      return {
+        headers: { 'content-type': 'text/html' },
+        html: '<!doctype html><title>x</title><my-app></my-app>',
+        mode: 'prerender',
+        url: target,
+        statusCode: 200,
+        redirects: []
+      }
+    }
+  })
+
+  await getHTML(String(url), { prerender: true, getBrowserless: prerenderedBrowserless })
+
+  t.is(onEvaluate.length, 1)
+})
+
 test('a fetch answered with an empty http error has no error html', async t => {
   const url = await runServer(t, (_, res) => {
     res.statusCode = 500
