@@ -29,6 +29,8 @@ const ABORT_TYPES = ['image', 'stylesheet', 'font']
 
 const PDF_SIZE_TRESHOLD = 150 * 1024 // 150kb
 
+const NOT_FOUND = 404
+
 const WITHOUT_IMAGES = '-O preserve-images=no'
 
 const firstImageSafe = async (filepath, url, opts) => {
@@ -233,6 +235,9 @@ const fetch = PCancelable.fn(
       if (readHtml) {
         debug('fetch:partial', { url, bytes: Buffer.byteLength(readHtml), reflect })
         return { ...answer, html: readHtml, partial: true, mode: 'fetch' }
+      }
+      if (errorHtml && answer.statusCode === NOT_FOUND) {
+        return { ...answer, html: errorHtml, mode: 'fetch' }
       }
       return reflect && !limited
         ? { isRejected: true, ...answer }
@@ -581,7 +586,13 @@ module.exports = PCancelable.fn(
 
     let shadowDOM = hasShadowDOM($)
 
-    if (mode === 'fetch' && getBrowserless && shadowDOM && prerender !== false) {
+    if (
+      mode === 'fetch' &&
+      !payload.errorHtml &&
+      getBrowserless &&
+      shadowDOM &&
+      prerender !== false
+    ) {
       debug('shadow DOM detected, retrying with prerender', { url: targetUrl })
       const prerenderPromise = getContent(targetUrl, 'prerender', {
         getBrowserless,
