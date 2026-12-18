@@ -6,6 +6,15 @@ const getHTML = require('../src')
 
 const NO_RETRY = { retry: { limit: 0 } }
 
+const failingBrowserless =
+  (onEvaluate = []) =>
+    () => ({
+      evaluate: () => async url => {
+        onEvaluate.push(url)
+        throw new Error('empty response')
+      }
+    })
+
 test('`{ prerender: true }`', async t => {
   const url = await runServer(t, (_, res) => {
     res.setHeader('content-type', 'text/html')
@@ -176,11 +185,14 @@ test('a fetch answered with a 404 answers its page as the html', async t => {
     res.end('<!doctype html><title>File:Conservatori Girl.jpg - Wikipedia</title>')
   })
 
-  const { stats, html, statusCode } = await getHTML(String(url), { prerender: false })
+  const { stats, html, errorHtml, statusCode } = await getHTML(String(url), {
+    prerender: false
+  })
 
   t.is(stats.mode, 'fetch')
   t.is(statusCode, 404)
   t.true(html.includes('<title>File:Conservatori Girl.jpg - Wikipedia</title>'))
+  t.true(errorHtml.includes('<title>File:Conservatori Girl.jpg - Wikipedia</title>'))
 })
 
 test('a failed prerender answers the 404 page the fetch got', async t => {
@@ -190,20 +202,56 @@ test('a failed prerender answers the 404 page the fetch got', async t => {
     res.end('<!doctype html><title>Not here</title>')
   })
 
-  const emptyBrowserless = () => ({
-    evaluate: () => async () => {
-      throw new Error('empty response')
-    }
-  })
-
-  const { statusCode, html } = await getHTML(String(url), {
+  const { stats, statusCode, html } = await getHTML(String(url), {
     prerender: true,
-    getBrowserless: emptyBrowserless
+    getBrowserless: failingBrowserless()
   })
 
+  t.is(stats.mode, 'fetch')
   t.is(statusCode, 404)
   t.true(html.includes('<title>Not here</title>'))
 })
+
+test('a fetch answered with an empty 404 has no html', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = 404
+    res.setHeader('content-type', 'text/html')
+    res.end()
+  })
+
+  const { stats, html, statusCode } = await getHTML(String(url), {
+    prerender: true,
+    getBrowserless: failingBrowserless()
+  })
+
+  t.is(stats.mode, 'prerender')
+  t.is(statusCode, 404)
+  t.true(html.includes('<body></body>'))
+})
+
+for (const [prerender, getMode, attempts] of [
+  [true, undefined, 1],
+  ['auto', () => 'fetch', 0]
+]) {
+  test(`a 404 page with shadow DOM is not retried with \`{ prerender: ${prerender} }\``, async t => {
+    const url = await runServer(t, (_, res) => {
+      res.statusCode = 404
+      res.setHeader('content-type', 'text/html')
+      res.end('<!doctype html><title>Not here</title><not-found></not-found>')
+    })
+    const onEvaluate = []
+
+    const { stats, html } = await getHTML(String(url), {
+      prerender,
+      getMode,
+      getBrowserless: failingBrowserless(onEvaluate)
+    })
+
+    t.is(onEvaluate.length, attempts)
+    t.true(stats.shadowDOM)
+    t.true(html.includes('<title>Not here</title>'))
+  })
+}
 
 test('a fetch answered with an empty http error has no error html', async t => {
   const url = await runServer(t, (_, res) => {
