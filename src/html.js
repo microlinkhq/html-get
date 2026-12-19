@@ -135,7 +135,15 @@ const URL_TAGS_SELECTOR = Object.keys(URL_ATTRS_BY_TAG).join(',')
 
 const EMPTY_IS_DOCUMENT_URL = new Set(['action', 'formaction', 'href'])
 
-const pointsNowhere = (urlAttr, value) => value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr)
+const REGEX_URL_TAB_OR_NEWLINE = /[\t\n\r]/g
+
+const REGEX_STRINGIFIED_NULLISH = /^[\s\p{Cc}]*(?:undefined|null)[\s\p{Cc}]*$/u
+
+const isStringifiedNullish = value =>
+  REGEX_STRINGIFIED_NULLISH.test(value.replace(REGEX_URL_TAB_OR_NEWLINE, ''))
+
+const pointsNowhere = (urlAttr, value) =>
+  isStringifiedNullish(value) || (value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr))
 
 const rewriteHtmlUrls = ({ $, url }) => {
   $(URL_TAGS_SELECTOR).each(function () {

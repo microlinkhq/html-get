@@ -1,6 +1,7 @@
 'use strict'
 
 const path = require('path')
+const cheerio = require('cheerio')
 const test = require('ava').default
 const fs = require('fs')
 
@@ -342,4 +343,35 @@ test("don't modify undefined attributes", t => {
   t.true(output.includes("<script>console.log('greetings')</script>"))
 
   t.snapshot(prettyHtml(output))
+})
+
+const rewriteCanonical = href =>
+  cheerio
+    .load(
+      html({
+        rewriteUrls: true,
+        url: 'https://www.youtube.com/watch?v=I288dBE7FU4',
+        headers: { 'content-type': 'text/html' },
+        html: `<html><head><link rel="canonical" href="${href}"></head><body></body></html>`
+      })
+    )('link[rel="canonical"]')
+    .attr('href')
+
+test('a stringified undefined or null is left as written, so no URL is made of it', t => {
+  const stringified = [
+    'undefined',
+    'null',
+    ' undefined ',
+    '\u0001null\u0001',
+    'unde\tfined',
+    'nu\nll'
+  ]
+  for (const value of stringified) t.is(rewriteCanonical(value), value)
+})
+
+test('a path that only contains undefined or null is still rewritten', t => {
+  t.is(rewriteCanonical('undefined/'), 'https://www.youtube.com/undefined/')
+  t.is(rewriteCanonical('/docs/null'), 'https://www.youtube.com/docs/null')
+  t.is(rewriteCanonical('unde fined'), 'https://www.youtube.com/unde%20fined')
+  t.is(rewriteCanonical('Undefined'), 'https://www.youtube.com/Undefined')
 })
