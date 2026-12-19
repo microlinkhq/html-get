@@ -214,6 +214,7 @@ const fetch = PCancelable.fn(
       const response = limited ? bodyLimit.response : error.response
       debug(limited ? 'fetch:limit' : 'fetch:error', {
         url,
+        code: error.code,
         message: error.message || error,
         reflect
       })
