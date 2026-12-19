@@ -4,7 +4,8 @@ const { execFile } = require('child_process')
 const { createServer } = require('net')
 const { once } = require('events')
 const path = require('path')
-const test = require('ava').default
+
+const { runServer, test } = require('./helpers')
 
 const SRC = path.resolve(__dirname, '../src')
 
@@ -21,14 +22,6 @@ const fetchLog = (url, gotOpts = '') =>
       (error, _, stderr) => (error ? reject(error) : resolve(stderr))
     )
   })
-
-const listen = async (t, onConnection = () => {}) => {
-  const server = createServer(onConnection)
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.teardown(() => server.close())
-  return server.address().port
-}
 
 const closedPort = async () => {
   const server = createServer().listen(0, '127.0.0.1')
@@ -53,10 +46,8 @@ test('a refused connect to every address of a host logs its code', async t => {
 })
 
 test('a server that never answers logs a timeout code', async t => {
-  const sockets = []
-  const port = await listen(t, socket => sockets.push(socket))
-  t.teardown(() => sockets.forEach(socket => socket.destroy()))
+  const url = await runServer(t, () => {})
 
-  const log = await fetchLog(`http://127.0.0.1:${port}/`)
+  const log = await fetchLog(url.href)
   t.regex(log, /fetch:error .*code=ETIMEDOUT/)
 })
