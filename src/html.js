@@ -164,14 +164,14 @@ const rewriteHtmlUrls = ({ $, url }) => {
   })
 }
 
-const blankCssUrl = value => {
+const cssUrlPointsNowhere = value => {
   const trimmed = value.trim()
   const quote = trimmed[0]
   const unquoted =
     (quote === '"' || quote === "'") && trimmed.length > 1 && trimmed.endsWith(quote)
       ? trimmed.slice(1, -1)
       : trimmed
-  return unquoted.trim() === ''
+  return unquoted.trim() === '' || isStringifiedNullish(unquoted)
 }
 
 const replaceCssUrls = (url, stylesheet) => {
@@ -181,7 +181,7 @@ const replaceCssUrls = (url, stylesheet) => {
   }, new Set())
 
   cssUrls.forEach(cssUrl => {
-    if (/^(?:https?|data):/.test(cssUrl) || blankCssUrl(cssUrl)) return
+    if (/^(?:https?|data):/.test(cssUrl) || cssUrlPointsNowhere(cssUrl)) return
     try {
       const absoluteUrl = new URL(cssUrl, url).toString()
       stylesheet = stylesheet.replaceAll(`url(${cssUrl})`, `url(${absoluteUrl})`)

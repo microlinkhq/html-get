@@ -240,7 +240,9 @@ test('empty and document-url cases cover every attribute the rewriter walks', t 
 
 for (const [name, value] of [
   ['an empty', ''],
-  ['a blank', ' \n ']
+  ['a blank', ' \n '],
+  ['a stringified undefined', 'undefined'],
+  ['a stringified null', 'null']
 ]) {
   test(`${name} resource attribute is not rewritten into the page URL`, t => {
     const $ = rewriteDocument(`<!DOCTYPE html><html manifest="${value}"><head></head><body>
@@ -263,6 +265,17 @@ test('an empty or blank link or form target still resolves to the page URL', t =
     )
     for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
       t.is($(selector).attr(attr), PAGE_URL, `${selector}[${attr}]`)
+    }
+  }
+})
+
+test('a stringified undefined or null link or form target is left as written', t => {
+  for (const value of ['undefined', 'null']) {
+    const $ = rewriteBody(
+      `<a href="${value}">self</a><form action="${value}"><button formaction="${value}">send</button></form>`
+    )
+    for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
+      t.is($(selector).attr(attr), value, `${selector}[${attr}]`)
     }
   }
 })
@@ -367,6 +380,7 @@ test('a stringified undefined or null is left as written, so no URL is made of i
     'nu\nll'
   ]
   for (const value of stringified) t.is(rewriteCanonical(value), value)
+  t.is(rewriteBody('<a href="nu&#13;ll">x</a>')('a').attr('href'), 'nu\rll')
 })
 
 test('a path that only contains undefined or null is still rewritten', t => {
