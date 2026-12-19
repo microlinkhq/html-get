@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.31.4 (2026-12-19)
+
+
+### Bug Fixes
+
+* **html:** leave a stringified undefined or null out of url rewriting ([#346](https://github.com/microlinkhq/html-get/issues/346)) ([112695a](https://github.com/microlinkhq/html-get/commit/112695aa958a938aae379c05f76619eb676a4038)), closes [microlinkhq/metascraper#977](https://github.com/microlinkhq/metascraper/issues/977)
+
 ### 2.31.3 (2026-12-18)
 
 
