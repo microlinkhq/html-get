@@ -1,7 +1,6 @@
 'use strict'
 
 const path = require('path')
-const cheerio = require('cheerio')
 const test = require('ava').default
 const fs = require('fs')
 
@@ -222,10 +221,10 @@ const DOCUMENT_URL_ATTRS = [
   ['button', 'formaction']
 ]
 
-const rewriteDocument = document =>
+const rewriteDocument = (document, url = PAGE_URL) =>
   require('../../src/html')({
     rewriteUrls: true,
-    url: PAGE_URL,
+    url,
     html: document,
     headers: { 'content-type': 'text/html; charset=utf-8' }
   })
@@ -258,11 +257,14 @@ for (const [name, value] of [
   })
 }
 
+const rewriteDocumentUrlTargets = value =>
+  rewriteBody(
+    `<a href="${value}">self</a><form action="${value}"><button formaction="${value}">send</button></form>`
+  )
+
 test('an empty or blank link or form target still resolves to the page URL', t => {
   for (const value of ['', ' \n ']) {
-    const $ = rewriteBody(
-      `<a href="${value}">self</a><form action="${value}"><button formaction="${value}">send</button></form>`
-    )
+    const $ = rewriteDocumentUrlTargets(value)
     for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
       t.is($(selector).attr(attr), PAGE_URL, `${selector}[${attr}]`)
     }
@@ -271,9 +273,7 @@ test('an empty or blank link or form target still resolves to the page URL', t =
 
 test('a stringified undefined or null link or form target is left as written', t => {
   for (const value of ['undefined', 'null']) {
-    const $ = rewriteBody(
-      `<a href="${value}">self</a><form action="${value}"><button formaction="${value}">send</button></form>`
-    )
+    const $ = rewriteDocumentUrlTargets(value)
     for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
       t.is($(selector).attr(attr), value, `${selector}[${attr}]`)
     }
@@ -359,16 +359,10 @@ test("don't modify undefined attributes", t => {
 })
 
 const rewriteCanonical = href =>
-  cheerio
-    .load(
-      html({
-        rewriteUrls: true,
-        url: 'https://www.youtube.com/watch?v=I288dBE7FU4',
-        headers: { 'content-type': 'text/html' },
-        html: `<html><head><link rel="canonical" href="${href}"></head><body></body></html>`
-      })
-    )('link[rel="canonical"]')
-    .attr('href')
+  rewriteDocument(
+    `<html><head><link rel="canonical" href="${href}"></head><body></body></html>`,
+    'https://www.youtube.com/watch?v=I288dBE7FU4'
+  )('link[rel="canonical"]').attr('href')
 
 test('a stringified undefined or null is left as written, so no URL is made of it', t => {
   const stringified = [
@@ -380,7 +374,7 @@ test('a stringified undefined or null is left as written, so no URL is made of i
     'nu\nll'
   ]
   for (const value of stringified) t.is(rewriteCanonical(value), value)
-  t.is(rewriteBody('<a href="nu&#13;ll">x</a>')('a').attr('href'), 'nu\rll')
+  t.is(rewriteCanonical('nu&#13;ll'), 'nu\rll')
 })
 
 test('a path that only contains undefined or null is still rewritten', t => {
