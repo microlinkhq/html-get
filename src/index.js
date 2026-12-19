@@ -49,10 +49,14 @@ const inheritRequestFragment = (options, response) => {
 
 const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
 
-const describeAttempts = error =>
-  Array.isArray(error.errors)
-    ? { errors: error.errors.map(({ code, address }) => `${code} ${address}`).join(',') }
-    : {}
+const describeAttempt = attempt =>
+  [attempt?.code || attempt?.message, attempt?.address].filter(Boolean).join(' ')
+
+const describeAttempts = error => {
+  if (!Array.isArray(error.errors)) return {}
+  const errors = error.errors.map(describeAttempt).filter(Boolean).join(',')
+  return errors ? { errors } : {}
+}
 
 const encodeBody = async (body, res, toEncode) => {
   if (body.length === 0) return

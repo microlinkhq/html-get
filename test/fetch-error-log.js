@@ -27,7 +27,7 @@ test('a refused connect logs its code', async t => {
   t.notRegex(log, /errors=/)
 })
 
-test('a refused connect to every address of a host logs its code', async t => {
+test('a refused connect to every address of a host logs each attempt', async t => {
   const everyFamily = `lookup: (hostname, options, callback) => callback(null, [
     { address: '127.0.0.1', family: 4 },
     { address: '::1', family: 6 }
@@ -37,6 +37,26 @@ test('a refused connect to every address of a host logs its code', async t => {
     log,
     /fetch:error .*code=ECONNREFUSED errors="ECONNREFUSED 127\.0\.0\.1,E[A-Z]+ ::1" message=RequestError/
   )
+})
+
+test('an empty AggregateError omits errors from the log', async t => {
+  const emptyAggregate = `lookup: (hostname, options, callback) =>
+    callback(new AggregateError([], 'empty'))`
+  const log = await fetchLog('http://empty.test/', emptyAggregate)
+  t.regex(log, /fetch:error .*message=empty/)
+  t.notRegex(log, /errors=/)
+})
+
+test('AggregateError attempts without code or address format without undefined or throwing', async t => {
+  const mixedAttempts = `lookup: (hostname, options, callback) =>
+    callback(new AggregateError([
+      null,
+      Object.assign(new Error('connect timed out'), { code: 'ETIMEDOUT' }),
+      { address: '127.0.0.1' },
+      new Error('tls failed')
+    ], 'mixed'))`
+  const log = await fetchLog('http://mixed.test/', mixedAttempts)
+  t.regex(log, /fetch:error .*errors="ETIMEDOUT,127\.0\.0\.1,tls failed" message=mixed/)
 })
 
 test('a server that never answers logs a timeout code', async t => {
