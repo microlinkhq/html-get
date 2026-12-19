@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 2.31.6 (2026-12-19)
+
+
+### Bug Fixes
+
+* log the error of each address a failed fetch tried ([#348](https://github.com/microlinkhq/html-get/issues/348)) ([b93de7d](https://github.com/microlinkhq/html-get/commit/b93de7d6bc21261d9fa888da21c0266bc6831c45))
+
 ### 2.31.5 (2026-12-19)
 
 
