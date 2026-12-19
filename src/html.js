@@ -142,8 +142,7 @@ const REGEX_STRINGIFIED_NULLISH = /^[\s\p{Cc}]*(?:undefined|null)[\s\p{Cc}]*$/u
 const isStringifiedNullish = value =>
   REGEX_STRINGIFIED_NULLISH.test(value.replace(REGEX_URL_TAB_OR_NEWLINE, ''))
 
-const pointsNowhere = (urlAttr, value) =>
-  isStringifiedNullish(value) || (value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr))
+const pointsNowhere = (urlAttr, value) => value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr)
 
 const rewriteHtmlUrls = ({ $, url }) => {
   $(URL_TAGS_SELECTOR).each(function () {
@@ -158,7 +157,7 @@ const rewriteHtmlUrls = ({ $, url }) => {
           el.remove()
           return
         }
-        el.attr(urlAttr, urlObj.toString())
+        if (!isStringifiedNullish(attr)) el.attr(urlAttr, urlObj.toString())
       } catch (_) {}
     }
   })

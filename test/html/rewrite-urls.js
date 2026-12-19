@@ -307,6 +307,16 @@ test('removes an element when any of its url attributes is local', t => {
   t.true(output.includes('href="https://example.com/stay"'))
 })
 
+test('a stringified undefined or null on a local page still removes the element', t => {
+  for (const value of ['undefined', 'null']) {
+    const $ = rewriteDocument(
+      `<html><body><img src="${value}"><a href="${value}">self</a></body></html>`,
+      'http://127.0.0.1/page'
+    )
+    t.is($('img, a').length, 0, value)
+  }
+})
+
 test.serial('stops at the attribute that removes the element', t => {
   const localPath = require.resolve('is-local-address')
   const real = require(localPath)
