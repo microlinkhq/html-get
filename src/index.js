@@ -49,6 +49,15 @@ const inheritRequestFragment = (options, response) => {
 
 const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
 
+const describeAttempt = attempt =>
+  [attempt?.code || attempt?.message, attempt?.address].filter(Boolean).join(' ')
+
+const describeAttempts = error => {
+  if (!Array.isArray(error.errors)) return {}
+  const errors = error.errors.map(describeAttempt).filter(Boolean).join(',')
+  return errors ? { errors } : {}
+}
+
 const encodeBody = async (body, res, toEncode) => {
   if (body.length === 0) return
   try {
@@ -215,6 +224,7 @@ const fetch = PCancelable.fn(
       debug(limited ? 'fetch:limit' : 'fetch:error', {
         url,
         code: error.code,
+        ...describeAttempts(error),
         message: error.message || error,
         reflect
       })
