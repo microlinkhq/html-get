@@ -370,6 +370,8 @@ test('a stringified undefined or null is left as written, so no URL is made of i
     'null',
     ' undefined ',
     '\u0001null\u0001',
+    '\u00a0null',
+    '\u007fnull',
     'unde\tfined',
     'nu\nll'
   ]
