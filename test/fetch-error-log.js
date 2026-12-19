@@ -1,27 +1,26 @@
 'use strict'
 
-const { execFile } = require('child_process')
 const { createServer } = require('net')
+const { promisify } = require('util')
 const { once } = require('events')
 const path = require('path')
 
 const { runServer, test } = require('./helpers')
 
+const execFile = promisify(require('child_process').execFile)
+
 const SRC = path.resolve(__dirname, '../src')
 
-const fetchLog = (url, gotOpts = '') =>
-  new Promise((resolve, reject) => {
-    const script = `require(${JSON.stringify(SRC)})(${JSON.stringify(url)}, {
-      prerender: false,
-      gotOpts: { retry: { limit: 0 }, timeout: 500, ${gotOpts} }
-    })`
-    execFile(
-      process.execPath,
-      ['-e', script],
-      { env: { ...process.env, DEBUG: 'html-get*' } },
-      (error, _, stderr) => (error ? reject(error) : resolve(stderr))
-    )
+const fetchLog = async (url, gotOpts = '') => {
+  const script = `require(${JSON.stringify(SRC)})(${JSON.stringify(url)}, {
+    prerender: false,
+    gotOpts: { retry: { limit: 0 }, timeout: 500, ${gotOpts} }
+  })`
+  const { stderr } = await execFile(process.execPath, ['-e', script], {
+    env: { ...process.env, DEBUG: 'html-get*' }
   })
+  return stderr
+}
 
 const closedPort = async () => {
   const server = createServer().listen(0, '127.0.0.1')
