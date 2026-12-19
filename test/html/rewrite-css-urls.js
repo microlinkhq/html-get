@@ -105,3 +105,20 @@ test('an empty css url is not rewritten into the page url', t => {
   t.is($('div').attr('style'), 'background:url()')
   t.is($('span').attr('style'), 'background:url("")')
 })
+
+test('a stringified undefined or null css url is not rewritten into a page path', t => {
+  const tokens = ['url(undefined)', 'url(null)', 'url( null )', 'url("undefined")', "url('null')"]
+  const $ = require('../../src/html')({
+    rewriteUrls: true,
+    url: 'https://example.com/dir/page',
+    html: `<!DOCTYPE html><html><head><style>
+      ${tokens.map((token, index) => `.a${index} { background: ${token} }`).join('\n')}
+      .b { background: url(/docs/null) }
+    </style></head><body><div style="background:url(undefined)"></div></body></html>`,
+    headers: { 'content-type': 'text/html; charset=utf-8' }
+  })
+  const style = $('style').html()
+  for (const token of tokens) t.true(style.includes(token), token)
+  t.true(style.includes('url(https://example.com/docs/null)'))
+  t.is($('div').attr('style'), 'background:url(undefined)')
+})

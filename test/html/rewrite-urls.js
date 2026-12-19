@@ -221,10 +221,10 @@ const DOCUMENT_URL_ATTRS = [
   ['button', 'formaction']
 ]
 
-const rewriteDocument = document =>
+const rewriteDocument = (document, url = PAGE_URL) =>
   require('../../src/html')({
     rewriteUrls: true,
-    url: PAGE_URL,
+    url,
     html: document,
     headers: { 'content-type': 'text/html; charset=utf-8' }
   })
@@ -239,7 +239,9 @@ test('empty and document-url cases cover every attribute the rewriter walks', t 
 
 for (const [name, value] of [
   ['an empty', ''],
-  ['a blank', ' \n ']
+  ['a blank', ' \n '],
+  ['a stringified undefined', 'undefined'],
+  ['a stringified null', 'null']
 ]) {
   test(`${name} resource attribute is not rewritten into the page URL`, t => {
     const $ = rewriteDocument(`<!DOCTYPE html><html manifest="${value}"><head></head><body>
@@ -255,13 +257,25 @@ for (const [name, value] of [
   })
 }
 
+const rewriteDocumentUrlTargets = value =>
+  rewriteBody(
+    `<a href="${value}">self</a><form action="${value}"><button formaction="${value}">send</button></form>`
+  )
+
 test('an empty or blank link or form target still resolves to the page URL', t => {
   for (const value of ['', ' \n ']) {
-    const $ = rewriteBody(
-      `<a href="${value}">self</a><form action="${value}"><button formaction="${value}">send</button></form>`
-    )
+    const $ = rewriteDocumentUrlTargets(value)
     for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
       t.is($(selector).attr(attr), PAGE_URL, `${selector}[${attr}]`)
+    }
+  }
+})
+
+test('a stringified undefined or null link or form target is left as written', t => {
+  for (const value of ['undefined', 'null']) {
+    const $ = rewriteDocumentUrlTargets(value)
+    for (const [selector, attr] of DOCUMENT_URL_ATTRS) {
+      t.is($(selector).attr(attr), value, `${selector}[${attr}]`)
     }
   }
 })
@@ -291,6 +305,16 @@ test('removes an element when any of its url attributes is local', t => {
   t.false(output.includes('kept.png'))
   t.false(output.includes('nested.png'))
   t.true(output.includes('href="https://example.com/stay"'))
+})
+
+test('a stringified undefined or null on a local page still removes the element', t => {
+  for (const value of ['undefined', 'null']) {
+    const $ = rewriteDocument(
+      `<html><body><img src="${value}"><a href="${value}">self</a></body></html>`,
+      'http://127.0.0.1/page'
+    )
+    t.is($('img, a').length, 0, value)
+  }
 })
 
 test.serial('stops at the attribute that removes the element', t => {
@@ -342,4 +366,32 @@ test("don't modify undefined attributes", t => {
   t.true(output.includes("<script>console.log('greetings')</script>"))
 
   t.snapshot(prettyHtml(output))
+})
+
+const rewriteCanonical = href =>
+  rewriteDocument(
+    `<html><head><link rel="canonical" href="${href}"></head><body></body></html>`,
+    'https://www.youtube.com/watch?v=I288dBE7FU4'
+  )('link[rel="canonical"]').attr('href')
+
+test('a stringified undefined or null is left as written, so no URL is made of it', t => {
+  const stringified = [
+    'undefined',
+    'null',
+    ' undefined ',
+    '\u0001null\u0001',
+    '\u00a0null',
+    '\u007fnull',
+    'unde\tfined',
+    'nu\nll'
+  ]
+  for (const value of stringified) t.is(rewriteCanonical(value), value)
+  t.is(rewriteCanonical('nu&#13;ll'), 'nu\rll')
+})
+
+test('a path that only contains undefined or null is still rewritten', t => {
+  t.is(rewriteCanonical('undefined/'), 'https://www.youtube.com/undefined/')
+  t.is(rewriteCanonical('/docs/null'), 'https://www.youtube.com/docs/null')
+  t.is(rewriteCanonical('unde fined'), 'https://www.youtube.com/unde%20fined')
+  t.is(rewriteCanonical('Undefined'), 'https://www.youtube.com/Undefined')
 })

@@ -135,6 +135,13 @@ const URL_TAGS_SELECTOR = Object.keys(URL_ATTRS_BY_TAG).join(',')
 
 const EMPTY_IS_DOCUMENT_URL = new Set(['action', 'formaction', 'href'])
 
+const REGEX_URL_TAB_OR_NEWLINE = /[\t\n\r]/g
+
+const REGEX_STRINGIFIED_NULLISH = /^[\s\p{Cc}]*(?:undefined|null)[\s\p{Cc}]*$/u
+
+const isStringifiedNullish = value =>
+  REGEX_STRINGIFIED_NULLISH.test(value.replace(REGEX_URL_TAB_OR_NEWLINE, ''))
+
 const pointsNowhere = (urlAttr, value) => value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr)
 
 const rewriteHtmlUrls = ({ $, url }) => {
@@ -150,20 +157,20 @@ const rewriteHtmlUrls = ({ $, url }) => {
           el.remove()
           return
         }
-        el.attr(urlAttr, urlObj.toString())
+        if (!isStringifiedNullish(attr)) el.attr(urlAttr, urlObj.toString())
       } catch (_) {}
     }
   })
 }
 
-const blankCssUrl = value => {
+const cssUrlPointsNowhere = value => {
   const trimmed = value.trim()
   const quote = trimmed[0]
   const unquoted =
     (quote === '"' || quote === "'") && trimmed.length > 1 && trimmed.endsWith(quote)
       ? trimmed.slice(1, -1)
       : trimmed
-  return unquoted.trim() === ''
+  return unquoted.trim() === '' || isStringifiedNullish(unquoted)
 }
 
 const replaceCssUrls = (url, stylesheet) => {
@@ -173,7 +180,7 @@ const replaceCssUrls = (url, stylesheet) => {
   }, new Set())
 
   cssUrls.forEach(cssUrl => {
-    if (/^(?:https?|data):/.test(cssUrl) || blankCssUrl(cssUrl)) return
+    if (/^(?:https?|data):/.test(cssUrl) || cssUrlPointsNowhere(cssUrl)) return
     try {
       const absoluteUrl = new URL(cssUrl, url).toString()
       stylesheet = stylesheet.replaceAll(`url(${cssUrl})`, `url(${absoluteUrl})`)
