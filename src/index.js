@@ -33,7 +33,10 @@ const NOT_FOUND = 404
 
 const WITHOUT_IMAGES = '-O preserve-images=no'
 
-const pageRange = maxPages => (Number.isInteger(maxPages) && maxPages > 0 ? ` 1-${maxPages}` : '')
+const MUTOOL_MAX_PAGE = 2 ** 31 - 1 // mutool wraps a larger page number
+
+const pageRange = maxPages =>
+  Number.isInteger(maxPages) && maxPages > 0 ? ` 1-${Math.min(maxPages, MUTOOL_MAX_PAGE)}` : ''
 
 const firstImageSafe = async (filepath, url, opts) => {
   try {

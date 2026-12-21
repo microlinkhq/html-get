@@ -19,7 +19,7 @@ const shadowDOM: boolean = result.stats.shadowDOM
 const partial: true | undefined = result.partial
 const errorHtml: string | undefined = result.errorHtml
 
-const contentOptions: GetContentOptions = { mutool: false, documentTimeout: 60000, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
+const contentOptions: GetContentOptions = { mutool: false, documentTimeout: 60000, maxPdfPages: 20, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
 const content: HtmlGetContent = await getHTML.getContent('https://example.com', 'fetch', contentOptions)
 const title: string = content.$('title').text()
 

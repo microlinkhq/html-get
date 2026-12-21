@@ -168,7 +168,7 @@ It returns a function that receives that executes [mutool](https://mupdf.com/) b
 
 It can explicitly disabled passing `false`.
 
-A custom function receives the arguments and `{ signal, timeout }`: `timeout` is what is left of the fetch timeout, and `signal` aborts when the fetch is canceled. The default runner kills mutool with `SIGKILL` on either.
+A custom function receives the arguments and `{ signal, timeout }`: `timeout` is what is left of the fetch timeout, and `signal` aborts when the fetch is canceled. The default runner kills mutool with `SIGKILL` on either. With [maxPdfPages](#maxpdfpages), the arguments that convert the PDF end with the page range after the file: `<file> 1-20`.
 
 The PDF is converted with `-O preserve-images=no`, because mutool otherwise inlines every image as base64: a 151MB scanned PDF of 688 pages became 232MB of HTML, and parsing it took a 7GB heap. MuPDF 1.19 accepts the option and ignores it; 1.28 honors it (the same PDF is 35MB of HTML).
 

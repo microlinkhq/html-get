@@ -412,6 +412,17 @@ for (const maxPdfPages of [0, -1, 1.5, '2', Infinity, NaN]) {
   })
 }
 
+for (const maxPdfPages of [2 ** 31, 2 ** 32 + 2, 1e21]) {
+  withMutool(
+    `maxPdfPages ${maxPdfPages}, past what mutool parses, converts every page`,
+    async t => {
+      const url = await servePdf(t, pdfs.threeTextPages)
+      const { $ } = await getPdfHTML(url, { maxPdfPages })
+      t.deepEqual(pageTexts($), ['Page 1', 'Page 2', 'Page 3'])
+    }
+  )
+}
+
 withMutool('maxPdfPages limits a large pdf, converted to a file, too', async t => {
   const url = await servePdf(t, pdfs.largeImageOnPageTwo)
   t.true(pdfs.largeImageOnPageTwo.length > PDF_SIZE_TRESHOLD)
