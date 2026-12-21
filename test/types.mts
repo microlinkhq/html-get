@@ -19,7 +19,7 @@ const shadowDOM: boolean = result.stats.shadowDOM
 const partial: true | undefined = result.partial
 const errorHtml: string | undefined = result.errorHtml
 
-const contentOptions: GetContentOptions = { mutool: false, documentTimeout: 60000, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
+const contentOptions: GetContentOptions = { mutool: false, documentTimeout: 60000, maxPdfPages: 20, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
 const content: HtmlGetContent = await getHTML.getContent('https://example.com', 'fetch', contentOptions)
 const title: string = content.$('title').text()
 
@@ -50,6 +50,11 @@ getHTML('https://example.com', { maxBodySize: 32 * 1024 * 1024, maxDocumentSize:
 getHTML('https://example.com', { maxBodySize: '32MB' })
 // @ts-expect-error maxDocumentSize is a number of bytes
 getHTML('https://example.com', { maxDocumentSize: '256MB' })
+
+getHTML('https://example.com', { maxPdfPages: 20 })
+
+// @ts-expect-error maxPdfPages is a number of pages
+getHTML('https://example.com', { maxPdfPages: '20' })
 
 // @ts-expect-error documentTimeout is a number of milliseconds
 getHTML('https://example.com', { documentTimeout: '60s' })

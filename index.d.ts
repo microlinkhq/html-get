@@ -64,6 +64,8 @@ declare namespace htmlGet {
     maxBodySize?: number
     /** Most bytes, after decompression, read from a PDF, or an office document (by content-type or URL extension) while pandoc is not turned off; unlimited when not finite */
     maxDocumentSize?: number
+    /** Most pages, from the first, mutool draws into the html of a PDF; every page when not a positive integer */
+    maxPdfPages?: number
     /** Function to determine the mode ('fetch' or 'prerender') */
     getMode?: (url: string, options: { prerender: boolean | 'auto' }) => 'fetch' | 'prerender'
     /** Function to create temporary files */
@@ -98,6 +100,7 @@ declare namespace htmlGet {
       | 'headers'
       | 'maxBodySize'
       | 'maxDocumentSize'
+      | 'maxPdfPages'
       | 'mutool'
       | 'pandoc'
       | 'puppeteerOpts'

@@ -108,6 +108,15 @@ Default: no limit
 
 The same limit as [maxBodySize](#maxbodysize), for a PDF or office document, which html-get converts and so reads whole. A response is a document when its `content-type` is `application/pdf`, or when it is an office file and [pandoc](#pandoc) is not turned off. An office file has an office `content-type`, or a URL that ends in an office extension while its `content-type` is neither a web nor a media type: a `/notes.docx` served as `text/html`, `application/xhtml+xml`, `application/json`, `image/*`, `audio/*` or `video/*` is a page, and gets `maxBodySize`. With `pandoc: false` an office file is read as a page, so it gets `maxBodySize`, and so does an office file the fetch that runs alongside [prerender](#prerender) reads, since that fetch converts nothing. The default pandoc counts as on even where the binary is missing: it is found only once the body is read, and the limit must be chosen when the headers arrive. Those are labels the server or the URL chooses, so without this limit anyone can make html-get read a file of any size by sending it as `application/pdf` or by adding `.docx` to its URL. A document over the limit answers an empty `html` and is not converted.
 
+##### maxPdfPages
+
+Type: `number`<br>
+Default: every page
+
+The most pages, from the first, that mutool draws into the `html` of a PDF. Any value that is not a positive integer draws every page. The `og:image` search is not limited by it: it still draws up to the first 20 pages, one at a time, until it finds an image.
+
+A caller that reads only the metadata of a PDF needs its first pages, not the whole document: the title, author and description the PDF declares are read from the file, and a description it lacks from its first paragraphs. Over 20 PDFs from production traffic whose whole conversion finished, a metadata reader answered the same fields from the first 20 pages as from every page. A 1,377 page manual took mutool 20.5s to draw whole on a production pod, into 16MB of HTML, and 79ms for its first 20 pages. The `html` is then those pages only, so a caller that reads the whole text (markdown, a selector over the document) leaves it unset.
+
 ##### encoding
 
 Type: `string`
@@ -159,7 +168,7 @@ It returns a function that receives that executes [mutool](https://mupdf.com/) b
 
 It can explicitly disabled passing `false`.
 
-A custom function receives the arguments and `{ signal, timeout }`: `timeout` is what is left of the fetch timeout, and `signal` aborts when the fetch is canceled. The default runner kills mutool with `SIGKILL` on either.
+A custom function receives the arguments and `{ signal, timeout }`: `timeout` is what is left of the fetch timeout, and `signal` aborts when the fetch is canceled. The default runner kills mutool with `SIGKILL` on either. With [maxPdfPages](#maxpdfpages), the arguments that convert the PDF end with the page range after the file: `<file> 1-20`.
 
 The PDF is converted with `-O preserve-images=no`, because mutool otherwise inlines every image as base64: a 151MB scanned PDF of 688 pages became 232MB of HTML, and parsing it took a 7GB heap. MuPDF 1.19 accepts the option and ignores it; 1.28 honors it (the same PDF is 35MB of HTML).
 

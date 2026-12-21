@@ -379,3 +379,65 @@ withMutool('the temporal files are removed when getHTML is canceled', async t =>
   await t.throwsAsync(promise)
   t.deepEqual(await removedWithin(files, CLEANUP_TIMEOUT), [])
 })
+
+const pageTexts = $ =>
+  $('p')
+    .map((_, el) => $(el).text().trim())
+    .get()
+    .filter(text => /^Page \d+$/.test(text))
+
+withMutool('maxPdfPages converts only the first pages of a pdf', async t => {
+  const url = await servePdf(t, pdfs.threeTextPages)
+  const { $ } = await getPdfHTML(url, { maxPdfPages: 2 })
+  t.deepEqual(pageTexts($), ['Page 1', 'Page 2'])
+})
+
+withMutool('without maxPdfPages every page is converted', async t => {
+  const url = await servePdf(t, pdfs.threeTextPages)
+  const { $ } = await getPdfHTML(url)
+  t.deepEqual(pageTexts($), ['Page 1', 'Page 2', 'Page 3'])
+})
+
+withMutool('maxPdfPages past the last page converts every page', async t => {
+  const url = await servePdf(t, pdfs.threeTextPages)
+  const { $ } = await getPdfHTML(url, { maxPdfPages: 20 })
+  t.deepEqual(pageTexts($), ['Page 1', 'Page 2', 'Page 3'])
+})
+
+for (const maxPdfPages of [0, -1, 1.5, '2', Infinity, NaN]) {
+  withMutool(`maxPdfPages ${String(maxPdfPages)} converts every page`, async t => {
+    const url = await servePdf(t, pdfs.threeTextPages)
+    const { $ } = await getPdfHTML(url, { maxPdfPages })
+    t.deepEqual(pageTexts($), ['Page 1', 'Page 2', 'Page 3'])
+  })
+}
+
+for (const maxPdfPages of [2 ** 31, 2 ** 32 + 2, 1e21]) {
+  withMutool(
+    `maxPdfPages ${maxPdfPages}, past what mutool parses, converts every page`,
+    async t => {
+      const url = await servePdf(t, pdfs.threeTextPages)
+      const { $ } = await getPdfHTML(url, { maxPdfPages })
+      t.deepEqual(pageTexts($), ['Page 1', 'Page 2', 'Page 3'])
+    }
+  )
+}
+
+withMutool('maxPdfPages limits a large pdf, converted to a file, too', async t => {
+  const url = await servePdf(t, pdfs.largeImageOnPageTwo)
+  t.true(pdfs.largeImageOnPageTwo.length > PDF_SIZE_TRESHOLD)
+  const spy = spyMutool()
+  const { $ } = await getPdfHTML(url, { maxPdfPages: 1, mutool: spy.runner })
+  const conversion = spy.calls.find(args => args.includes(' -o '))
+  t.true(conversion.endsWith(' 1-1'))
+  t.true($('body').text().includes('Cover page'))
+  t.false($('body').text().includes('Figure page'))
+})
+
+withMutool('maxPdfPages still looks for og:image past the pages it converts', async t => {
+  const url = await servePdf(t, pdfs.largeImageOnPageTwo)
+  const spy = spyMutool()
+  const { $ } = await getPdfHTML(url, { maxPdfPages: 1, mutool: spy.runner })
+  t.regex(ogImage($), /^data:image\/[a-z]+;base64,[A-Za-z0-9+/]+=*$/)
+  t.deepEqual(spy.pageCalls(), [1, 2])
+})

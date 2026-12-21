@@ -33,6 +33,11 @@ const NOT_FOUND = 404
 
 const WITHOUT_IMAGES = '-O preserve-images=no'
 
+const MUTOOL_MAX_PAGE = 2 ** 31 - 1 // mutool wraps a larger page number
+
+const pageRange = maxPages =>
+  Number.isInteger(maxPages) && maxPages > 0 ? ` 1-${Math.min(maxPages, MUTOOL_MAX_PAGE)}` : ''
+
 const firstImageSafe = async (filepath, url, opts) => {
   try {
     return await firstImage(filepath, opts)
@@ -78,6 +83,7 @@ const fetch = PCancelable.fn(
       getTemporalFile,
       maxBodySize,
       maxDocumentSize,
+      maxPdfPages,
       mutool,
       pandoc,
       reflect = false,
@@ -153,12 +159,13 @@ const fetch = PCancelable.fn(
           await writeFile(file.path, res.body)
           try {
             let converted
+            const source = `${file.path}${pageRange(maxPdfPages)}`
             if (getContentLength(res.headers) > PDF_SIZE_TRESHOLD) {
               const ofile = temporalFile(`${url}-pdf`, 'pdf')
-              await mutool(`${WITHOUT_IMAGES} -o ${ofile.path} ${file.path}`, convertOpts())
+              await mutool(`${WITHOUT_IMAGES} -o ${ofile.path} ${source}`, convertOpts())
               converted = await readFile(ofile.path, 'utf-8')
             } else {
-              converted = (await mutool(`${WITHOUT_IMAGES} ${file.path}`, convertOpts())).stdout
+              converted = (await mutool(`${WITHOUT_IMAGES} ${source}`, convertOpts())).stdout
             }
             if (converted) {
               if (!pdfMeta?.image && isPdf(res.body)) {
@@ -488,6 +495,7 @@ const getContent = PCancelable.fn(
       headers,
       maxBodySize,
       maxDocumentSize,
+      maxPdfPages,
       mutool,
       pandoc,
       puppeteerOpts,
@@ -509,7 +517,8 @@ const getContent = PCancelable.fn(
           ...gotOpts,
           documentTimeout,
           maxBodySize,
-          maxDocumentSize
+          maxDocumentSize,
+          maxPdfPages
         }
       : {
           headers,
@@ -553,6 +562,7 @@ module.exports = PCancelable.fn(
       headers,
       maxBodySize,
       maxDocumentSize,
+      maxPdfPages,
       mutool = defaultMutool(),
       pandoc = DEFAULT_PANDOC,
       prerender = 'auto',
@@ -583,6 +593,7 @@ module.exports = PCancelable.fn(
       headers,
       maxBodySize,
       maxDocumentSize,
+      maxPdfPages,
       mutool,
       pandoc,
       puppeteerOpts,
