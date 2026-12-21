@@ -159,14 +159,13 @@ const fetch = PCancelable.fn(
           await writeFile(file.path, res.body)
           try {
             let converted
-            const pages = pageRange(maxPdfPages)
+            const source = `${file.path}${pageRange(maxPdfPages)}`
             if (getContentLength(res.headers) > PDF_SIZE_TRESHOLD) {
               const ofile = temporalFile(`${url}-pdf`, 'pdf')
-              await mutool(`${WITHOUT_IMAGES} -o ${ofile.path} ${file.path}${pages}`, convertOpts())
+              await mutool(`${WITHOUT_IMAGES} -o ${ofile.path} ${source}`, convertOpts())
               converted = await readFile(ofile.path, 'utf-8')
             } else {
-              converted = (await mutool(`${WITHOUT_IMAGES} ${file.path}${pages}`, convertOpts()))
-                .stdout
+              converted = (await mutool(`${WITHOUT_IMAGES} ${source}`, convertOpts())).stdout
             }
             if (converted) {
               if (!pdfMeta?.image && isPdf(res.body)) {
