@@ -51,6 +51,11 @@ getHTML('https://example.com', { maxBodySize: '32MB' })
 // @ts-expect-error maxDocumentSize is a number of bytes
 getHTML('https://example.com', { maxDocumentSize: '256MB' })
 
+getHTML('https://example.com', { maxPdfPages: 20 })
+
+// @ts-expect-error maxPdfPages is a number of pages
+getHTML('https://example.com', { maxPdfPages: '20' })
+
 // @ts-expect-error documentTimeout is a number of milliseconds
 getHTML('https://example.com', { documentTimeout: '60s' })
 
