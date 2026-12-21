@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 2.32.0 (2026-12-21)
+
+
+### Features
+
+* add maxPdfPages to draw only the first pages of a PDF ([#349](https://github.com/microlinkhq/html-get/issues/349)) ([ddd0c1e](https://github.com/microlinkhq/html-get/commit/ddd0c1e876d18227ab559eb981e39cf37da4cb86))
+
 ### 2.31.6 (2026-12-19)
 
 
