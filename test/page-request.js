@@ -531,6 +531,33 @@ test('a signal does not abort the retry it was watching before', async t => {
   t.is(getEventListeners(signal, 'abort').length, 0)
 })
 
+for (const how of ['abort', 'cancel']) {
+  test(`no further hook runs after ${how}`, async t => {
+    const url = await runServer(t, (_, res) => res.end('ok'))
+    const controller = new AbortController()
+    let later = 0
+    const request = pageRequest(String(url), {
+      signal: controller.signal,
+      hooks: {
+        afterResponse: [
+          response => {
+            how === 'abort' ? controller.abort() : request.cancel()
+            return response
+          },
+          response => {
+            later++
+            return response
+          }
+        ]
+      }
+    })
+
+    await t.throwsAsync(request.response)
+    await setImmediate()
+    t.is(later, 0)
+  })
+}
+
 test('a followRedirect function is asked once', async t => {
   const url = await runServer(t, (_, res) => res.writeHead(302, { location: '/x' }).end())
   let calls = 0

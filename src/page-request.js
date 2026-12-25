@@ -58,7 +58,10 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
     const finish = async (res, body) => {
       res.rawBody = res.body = body
       let response = res
-      for (const hook of afterResponse) response = await hook(response, retryWith)
+      for (const hook of afterResponse) {
+        response = await hook(response, retryWith)
+        if (stream.destroyed) return
+      }
       if (!isResponseOk(response)) throw new HTTPError(response)
       resolve(response)
     }
