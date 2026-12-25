@@ -5,6 +5,7 @@ const browserless = require('@browserless/test')
 const dateRegex = require('regex-iso-date')
 const { createServer } = require('http')
 const { connect } = require('net')
+const { once } = require('events')
 const test = require('ava').default
 const pretty = require('pretty')
 const path = require('path')
@@ -35,15 +36,15 @@ const runFixtureServer = async (t, fixturePath) =>
     res.end(fixture(fixturePath))
   })
 
-const isReachable = (host, port) =>
-  new Promise(resolve => {
-    const socket = connect({ host, port })
-    socket.once('connect', () => {
-      socket.destroy()
-      resolve(true)
-    })
-    socket.once('error', () => resolve(false))
-  })
+const isReachable = (host, port) => {
+  const socket = connect({ host, port })
+  return once(socket, 'connect')
+    .then(
+      () => true,
+      () => false
+    )
+    .finally(() => socket.destroy())
+}
 
 const prettyHtml = html => pretty(html, { ocd: true }).replace(dateRegex(), '{DATE}')
 
