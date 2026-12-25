@@ -636,6 +636,18 @@ test('a decompressed response keeps its encoding and length headers', async t =>
   t.is(res.headers['content-length'], String(body.length))
 })
 
+test('a chunked response gets no length or encoding header', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.write(HTML)
+    res.end()
+  })
+
+  const res = await pageRequest(String(url), {}).response
+
+  t.false('content-length' in res.headers)
+  t.false('content-encoding' in res.headers)
+})
+
 test('invalid options reject', async t => {
   await t.throwsAsync(pageRequest('https://example.com', { timeout: 'soon' }).response)
 })
