@@ -121,6 +121,204 @@ test('cancel closes the connection', async t => {
   t.pass()
 })
 
+test('a custom calculateDelay that stops retrying keeps the http error and its body', async t => {
+  let hits = 0
+  const url = await runServer(t, (_, res) => {
+    hits++
+    res.writeHead(503).end('busy')
+  })
+
+  const error = await t.throwsAsync(
+    pageRequest(String(url), { retry: { limit: 2, calculateDelay: () => 0 } }).response
+  )
+
+  t.is(error.name, 'HTTPError')
+  t.is(error.response.body.toString(), 'busy')
+  t.is(hits, 1)
+})
+
+test('afterResponse hooks see the body of a retried attempt', async t => {
+  const state = { hits: 0 }
+  const url = await runFlakyServer(t, state)
+  const bodies = []
+
+  await pageRequest(String(url), {
+    retry: immediateRetry,
+    hooks: {
+      afterResponse: [
+        response => {
+          bodies.push(String(response.body))
+          return response
+        }
+      ]
+    }
+  }).response
+
+  t.deepEqual(bodies, [HTML, HTML])
+})
+
+test('a hook retry of a status got retries answers the retried response', async t => {
+  const seen = []
+  const url = await runServer(t, (req, res) => {
+    seen.push(req.headers.authorization)
+    res.statusCode = req.headers.authorization ? 200 : 429
+    res.end('ok')
+  })
+
+  const res = await pageRequest(String(url), {
+    retry: immediateRetry,
+    hooks: {
+      afterResponse: [
+        (response, retry) =>
+          response.statusCode === 429 ? retry({ headers: { authorization: 'fresh' } }) : response
+      ]
+    }
+  }).response
+
+  t.is(res.statusCode, 200)
+  t.deepEqual(seen, [undefined, 'fresh'])
+})
+
+const retryOnce = options => (response, retry) =>
+  response.statusCode === 401 ? retry(options) : response
+
+const runGatedServer = (t, onRetry) =>
+  runServer(t, (req, res) => {
+    if (req.headers.authorization || req.url === '/open') return onRetry(req, res)
+    res.writeHead(401).end()
+  })
+
+test('a hook retry can change the url and the timeout', async t => {
+  const url = await runGatedServer(t, (_, res) => res.end('open'))
+
+  const res = await pageRequest(String(url), {
+    retry: 0,
+    hooks: { afterResponse: [retryOnce({ url: String(new URL('/open', url)), timeout: 5000 })] }
+  }).response
+
+  t.is(res.body.toString(), 'open')
+})
+
+test('a hook retry can stop got throwing on its answer', async t => {
+  const url = await runGatedServer(t, (_, res) => res.writeHead(403).end('denied'))
+
+  const res = await pageRequest(String(url), {
+    retry: 0,
+    hooks: {
+      afterResponse: [retryOnce({ headers: { authorization: 'x' }, throwHttpErrors: false })]
+    }
+  }).response
+
+  t.is(res.statusCode, 403)
+})
+
+for (const preserveHooks of [true, false]) {
+  test(`a hook retry with preserveHooks ${preserveHooks} runs the hooks accordingly`, async t => {
+    const url = await runGatedServer(t, (_, res) => res.end('ok'))
+    const seen = []
+
+    await pageRequest(String(url), {
+      retry: 0,
+      hooks: {
+        afterResponse: [
+          (response, retry) => {
+            seen.push(response.statusCode)
+            return retryOnce({ headers: { authorization: 'x' }, preserveHooks })(response, retry)
+          }
+        ]
+      }
+    }).response
+
+    t.deepEqual(seen, preserveHooks ? [401, 200] : [401])
+  })
+}
+
+test('cancel closes the connection of a hook retry', async t => {
+  let closed
+  const url = await runGatedServer(t, (_, res) => {
+    closed = once(res, 'close')
+    req.cancel()
+  })
+  const req = pageRequest(String(url), {
+    retry: 0,
+    hooks: { afterResponse: [retryOnce({ headers: { authorization: 'x' } })] }
+  })
+
+  await t.throwsAsync(req.response, { message: 'The request was cancelled' })
+  await closed
+  t.pass()
+})
+
+test('an error thrown by a hook reaches beforeError', async t => {
+  const url = await runServer(t, (_, res) => res.end('ok'))
+
+  const error = await t.throwsAsync(
+    pageRequest(String(url), {
+      hooks: {
+        afterResponse: [
+          () => {
+            throw new Error('boom')
+          }
+        ],
+        beforeError: [
+          error => {
+            error.seenByHook = true
+            return error
+          }
+        ]
+      }
+    }).response
+  )
+
+  t.is(error.message, 'boom')
+  t.true(error.seenByHook)
+})
+
+test('an error thrown by beforeError replaces the http error', async t => {
+  const url = await runServer(t, (_, res) => res.writeHead(403).end())
+
+  await t.throwsAsync(
+    pageRequest(String(url), {
+      hooks: {
+        beforeError: [
+          () => {
+            throw new Error('replaced')
+          }
+        ]
+      }
+    }).response,
+    { message: 'replaced' }
+  )
+})
+
+test('a followRedirect function that declines a redirect answers it', async t => {
+  const url = await runServer(t, (_, res) => res.writeHead(302, { location: '/x' }).end('moved'))
+
+  const res = await pageRequest(String(url), { followRedirect: () => false }).response
+
+  t.is(res.statusCode, 302)
+  t.is(res.body.toString(), 'moved')
+})
+
+test('a hook retry is cut at maxBodySize', async t => {
+  const url = await runGatedServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(HTML + 'x'.repeat(MEGABYTE))
+  })
+
+  const result = await getHTML(String(url), {
+    prerender: false,
+    maxBodySize: 1024,
+    gotOpts: {
+      retry: 0,
+      hooks: { afterResponse: [retryOnce({ headers: { authorization: 'x' } })] }
+    }
+  })
+
+  t.is(result.statusCode, 200)
+  t.true(Buffer.byteLength(result.html) < MEGABYTE)
+})
+
 test('invalid options reject', async t => {
   await t.throwsAsync(pageRequest('https://example.com', { timeout: 'soon' }).response)
 })
