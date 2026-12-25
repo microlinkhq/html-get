@@ -396,6 +396,46 @@ test('beforeError runs once for a network error', async t => {
   t.is(calls, 1)
 })
 
+test('a stalled http error a hook retry does not throw on keeps what was read', async t => {
+  const url = await runGatedServer(t, (_, res) => {
+    res.writeHead(403, { 'content-type': 'text/html' })
+    res.write(HTML)
+  })
+
+  const result = await getHTML(String(url), {
+    prerender: false,
+    gotOpts: {
+      timeout: 1000,
+      retry: 0,
+      hooks: {
+        afterResponse: [
+          retryOnce({ headers: { authorization: 'x' }, throwHttpErrors: false, timeout: 500 })
+        ]
+      }
+    }
+  })
+
+  t.true(result.partial)
+  t.is(result.statusCode, 403)
+})
+
+test('a hook retry drops the authorization header on another origin', async t => {
+  let authorization = 'unreached'
+  const other = await runServer(t, (req, res) => {
+    authorization = req.headers.authorization
+    res.end('ok')
+  })
+  const url = await runServer(t, (_, res) => res.writeHead(401).end())
+
+  await pageRequest(String(url), {
+    retry: 0,
+    headers: { authorization: 'secret' },
+    hooks: { afterResponse: [retryOnce({ url: String(other) })] }
+  }).response
+
+  t.is(authorization, undefined)
+})
+
 test('invalid options reject', async t => {
   await t.throwsAsync(pageRequest('https://example.com', { timeout: 'soon' }).response)
 })

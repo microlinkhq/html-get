@@ -45,6 +45,8 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
     throw new RetryError(stream)
   }
 
+  req.resolvesWith = res => !throwHttpErrors || isResponseOk(res)
+
   req.response = new Promise((resolve, reject) => {
     const rejectHttpError = async error =>
       reject(await runBeforeError(error, beforeError).catch(hookError => hookError))
@@ -53,7 +55,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       res.rawBody = res.body = body
       let response = res
       for (const hook of afterResponse) response = await hook(response, retryWith)
-      if (throwHttpErrors && !isResponseOk(response)) throw new HTTPError(response)
+      if (!req.resolvesWith(response)) throw new HTTPError(response)
       resolve(response)
     }
 
@@ -91,4 +93,3 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
 }
 
 module.exports = pageRequest
-module.exports.isResponseOk = isResponseOk

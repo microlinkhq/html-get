@@ -130,7 +130,7 @@ const fetch = PCancelable.fn(
       lastRedirect = res
       redirects.push({ statusCode: res.statusCode, url: res.url })
     })
-    const readHtmlBody = recordHtmlBody(req, opts)
+    const readHtmlBody = recordHtmlBody(req)
     const bodyLimit = limitBody(req, url, { maxBodySize, maxDocumentSize, pandoc })
 
     try {

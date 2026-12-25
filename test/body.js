@@ -12,6 +12,7 @@ const TARGET_URL = 'https://example.com'
 const createRequest = () => {
   const req = new EventEmitter()
   req.cancelled = false
+  req.resolvesWith = () => true
   req.cancel = () => {
     req.cancelled = true
   }

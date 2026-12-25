@@ -2,7 +2,6 @@
 
 const { getContentLength, getContentType } = require('./util')
 const { getOfficeFormat } = require('./office')
-const { isResponseOk } = require('./page-request')
 
 const HTML_DOCUMENT_TYPES = ['text/html', 'application/xhtml+xml']
 
@@ -13,14 +12,15 @@ const onBytesReadBeforeError = (res, listener) =>
     if (Buffer.isBuffer(chunk)) listener(chunk)
   })
 
-const recordHtmlBody = (req, { throwHttpErrors = true } = {}) => {
+const recordHtmlBody = req => {
   let chunks = []
   req.on('request', () => {
     chunks = []
   })
   req.on('response', res => {
-    const resolvesWithBody = isResponseOk(res) || !throwHttpErrors
-    if (isHtml(res) && resolvesWithBody) onBytesReadBeforeError(res, chunk => chunks.push(chunk))
+    if (isHtml(res) && req.resolvesWith(res)) {
+      onBytesReadBeforeError(res, chunk => chunks.push(chunk))
+    }
   })
   return () => Buffer.concat(chunks)
 }
