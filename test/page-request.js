@@ -460,6 +460,62 @@ test('cancel is safe when got refuses the options', async t => {
   await t.throwsAsync(req.response)
 })
 
+for (const statusCode of [503, 200]) {
+  test(`throwHttpErrors false retries a ${statusCode} as got does`, async t => {
+    let hits = 0
+    const url = await runServer(t, (_, res) => {
+      hits++
+      res.writeHead(statusCode).end('busy')
+    })
+
+    const res = await pageRequest(String(url), {
+      throwHttpErrors: false,
+      retry: { ...immediateRetry, limit: 2 },
+      hooks: {
+        beforeError: [
+          () => {
+            throw new Error('unexpected')
+          }
+        ]
+      }
+    }).response
+
+    t.is(res.statusCode, statusCode)
+    t.is(res.body.toString(), 'busy')
+    t.is(hits, statusCode === 503 ? 3 : 1)
+  })
+}
+
+test('a signal aborts while a hook is pending', async t => {
+  const url = await runServer(t, (_, res) => res.end('ok'))
+  const controller = new AbortController()
+
+  await t.throwsAsync(
+    pageRequest(String(url), {
+      signal: controller.signal,
+      hooks: {
+        afterResponse: [
+          () => {
+            controller.abort()
+            return new Promise(() => {})
+          }
+        ]
+      }
+    }).response,
+    { name: 'AbortError' }
+  )
+})
+
+test('a followRedirect function is asked once', async t => {
+  const url = await runServer(t, (_, res) => res.writeHead(302, { location: '/x' }).end())
+  let calls = 0
+
+  const res = await pageRequest(String(url), { followRedirect: () => ++calls > 1 }).response
+
+  t.is(res.statusCode, 302)
+  t.is(calls, 1)
+})
+
 test('invalid options reject', async t => {
   await t.throwsAsync(pageRequest('https://example.com', { timeout: 'soon' }).response)
 })

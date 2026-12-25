@@ -1,7 +1,7 @@
 'use strict'
 
-const { EventEmitter } = require('events')
-const { default: got, HTTPError, RetryError } = require('got')
+const { addAbortListener, EventEmitter } = require('events')
+const { default: got, AbortError, HTTPError, RetryError } = require('got')
 
 const FORWARDED_EVENTS = ['request', 'response', 'redirect']
 
@@ -10,7 +10,7 @@ const isResponseOk = response => {
   if ((statusCode >= 200 && statusCode <= 299) || statusCode === 304) return true
   if (statusCode < 300 || statusCode > 399) return false
   const { followRedirect } = response.request.options
-  return typeof followRedirect === 'function' ? !followRedirect(response) : !followRedirect
+  return typeof followRedirect === 'function' ? response.ok : !followRedirect
 }
 
 const toGotOptions = opts => {
@@ -34,6 +34,7 @@ const runBeforeError = async (error, hooks = []) => {
 const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
   const { beforeError } = opts.hooks ?? {}
+  const { signal } = opts
   let { afterResponse = [] } = opts.hooks ?? {}
   let retryOptions
   let stream
@@ -55,7 +56,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       res.rawBody = res.body = body
       let response = res
       for (const hook of afterResponse) response = await hook(response, retryWith)
-      if (!req.resolvesWith(response)) throw new HTTPError(response)
+      if (!isResponseOk(response)) throw new HTTPError(response)
       resolve(response)
     }
 
@@ -67,17 +68,23 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       }
       nextStream.on('response', res => {
         nextStream.on('data', chunk => chunks.push(chunk))
-        nextStream.on('end', () =>
-          finish(res, Buffer.concat(chunks)).catch(error => nextStream._beforeError(error))
-        )
+        nextStream.on('end', () => {
+          const aborting =
+            signal && addAbortListener(signal, () => nextStream.destroy(new AbortError(nextStream)))
+          finish(res, Buffer.concat(chunks))
+            .catch(error => nextStream._beforeError(error))
+            .finally(() => aborting?.[Symbol.dispose]())
+        })
       })
       nextStream.on('retry', (retryCount, error, createRetryStream) => {
         attempt(createRetryStream(retryOptions))
         retryOptions = undefined
       })
-      nextStream.on('error', error =>
-        error instanceof HTTPError ? rejectHttpError(error) : reject(error)
-      )
+      nextStream.on('error', error => {
+        if (!(error instanceof HTTPError)) return reject(error)
+        if (!throwHttpErrors) return resolve(error.response)
+        rejectHttpError(error)
+      })
       nextStream.end()
     }
 
