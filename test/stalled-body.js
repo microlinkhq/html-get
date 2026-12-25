@@ -2,8 +2,9 @@
 
 const { createGzip, constants } = require('zlib')
 const { Worker } = require('worker_threads')
+const { randomUUID } = require('crypto')
 const { once } = require('events')
-const { isReachable, runServer, test } = require('./helpers')
+const { getContentType, runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
 
@@ -373,11 +374,13 @@ const runFloodingCompressedServer = async (
 }
 
 test('the flooding server listens on the IPv4 loopback only', async t => {
-  const { hostname, port } = new URL(await runFloodingCompressedServer(t, { encoding: 'gzip' }))
+  const marker = `text/html; charset=utf-8; id=${randomUUID()}`
+  const url = await runFloodingCompressedServer(t, { encoding: 'gzip', contentType: marker })
+  const { hostname, port } = new URL(url)
 
   t.is(hostname, '127.0.0.1')
-  t.true(await isReachable('127.0.0.1', port))
-  t.false(await isReachable('::1', port))
+  t.is(await getContentType('127.0.0.1', port), marker)
+  t.not(await getContentType('::1', port), marker)
 })
 
 const STALL = 500

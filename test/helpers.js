@@ -3,13 +3,14 @@
 const { default: listen } = require('async-listen')
 const browserless = require('@browserless/test')
 const dateRegex = require('regex-iso-date')
-const { createServer } = require('http')
-const { connect } = require('net')
+const { createServer, get } = require('http')
 const { once } = require('events')
 const test = require('ava').default
 const pretty = require('pretty')
 const path = require('path')
 const fs = require('fs')
+
+const PROBE_TIMEOUT = 1000
 
 test.after.always(() => browserless.getBrowser().close())
 
@@ -36,14 +37,14 @@ const runFixtureServer = async (t, fixturePath) =>
     res.end(fixture(fixturePath))
   })
 
-const isReachable = (host, port) => {
-  const socket = connect({ host, port })
-  return once(socket, 'connect')
+const getContentType = (host, port) => {
+  const request = get({ host, port, signal: AbortSignal.timeout(PROBE_TIMEOUT) })
+  return once(request, 'response')
     .then(
-      () => true,
-      () => false
+      ([response]) => response.headers['content-type'],
+      () => undefined
     )
-    .finally(() => socket.destroy())
+    .finally(() => request.destroy())
 }
 
 const prettyHtml = html => pretty(html, { ocd: true }).replace(dateRegex(), '{DATE}')
@@ -51,7 +52,7 @@ const prettyHtml = html => pretty(html, { ocd: true }).replace(dateRegex(), '{DA
 module.exports = {
   createHeaders,
   getBrowserContext,
-  isReachable,
+  getContentType,
   prettyHtml,
   runFixtureServer,
   runServer,
