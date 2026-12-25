@@ -23,8 +23,7 @@ const fixture = name => fs.readFileSync(path.join(__dirname, '/fixtures/', name)
 
 const runServer = async (t, fn) => {
   const server = createServer(fn)
-  const url = await listen(server)
-  url.hostname = '127.0.0.1'
+  const url = await listen(server, { host: '127.0.0.1', port: 0 })
   t.teardown(() => closeServer(server))
   return url
 }
