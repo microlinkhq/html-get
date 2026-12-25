@@ -319,6 +319,83 @@ test('a hook retry is cut at maxBodySize', async t => {
   t.true(Buffer.byteLength(result.html) < MEGABYTE)
 })
 
+test('a 304 is not an http error', async t => {
+  const url = await runServer(t, (_, res) => res.writeHead(304).end())
+
+  const res = await pageRequest(String(url), {}).response
+
+  t.is(res.statusCode, 304)
+})
+
+test('a redirect that is not followed is not an http error', async t => {
+  const url = await runServer(t, (_, res) => res.writeHead(302, { location: '/x' }).end())
+
+  const res = await pageRequest(String(url), { followRedirect: false }).response
+
+  t.is(res.statusCode, 302)
+})
+
+test('a hook retry that asks for http errors still runs the preserved hooks', async t => {
+  const url = await runGatedServer(t, (_, res) => res.writeHead(403).end())
+  const seen = []
+
+  await t.throwsAsync(
+    pageRequest(String(url), {
+      retry: 0,
+      hooks: {
+        afterResponse: [
+          (response, retry) => {
+            seen.push(response.statusCode)
+            const options = { headers: { authorization: 'x' }, throwHttpErrors: true }
+            return retryOnce({ ...options, preserveHooks: true })(response, retry)
+          }
+        ]
+      }
+    }).response
+  )
+
+  t.deepEqual(seen, [401, 403])
+})
+
+test('a got retry after a hook retry does not apply the hook options again', async t => {
+  const seen = []
+  let hits = 0
+  const url = await runServer(t, (req, res) => {
+    seen.push(req.url)
+    if (req.url === '/') return res.writeHead(401).end()
+    if (req.url === '/a') return res.writeHead(302, { location: '/b' }).end()
+    res.writeHead(++hits === 1 ? 503 : 200).end()
+  })
+
+  await pageRequest(String(url), {
+    retry: { ...immediateRetry, limit: 2 },
+    hooks: { afterResponse: [retryOnce({ url: String(new URL('/a', url)) })] }
+  }).response
+
+  t.deepEqual(seen, ['/', '/a', '/b', '/b'])
+})
+
+test('beforeError runs once for a network error', async t => {
+  const url = await runServer(t, req => req.socket.destroy())
+  let calls = 0
+
+  await t.throwsAsync(
+    pageRequest(String(url), {
+      retry: 0,
+      hooks: {
+        beforeError: [
+          error => {
+            calls++
+            return error
+          }
+        ]
+      }
+    }).response
+  )
+
+  t.is(calls, 1)
+})
+
 test('invalid options reject', async t => {
   await t.throwsAsync(pageRequest('https://example.com', { timeout: 'soon' }).response)
 })
