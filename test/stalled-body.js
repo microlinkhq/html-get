@@ -3,7 +3,7 @@
 const { createGzip, constants } = require('zlib')
 const { Worker } = require('worker_threads')
 const { once } = require('events')
-const { runServer, test } = require('./helpers')
+const { isReachable, runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
 
@@ -354,7 +354,7 @@ const server = createServer((_, res) => {
     compressor.flush(flushKind)
   }, 5)
   res.on('close', () => clearInterval(flood))
-}).listen(0, () => parentPort.postMessage(server.address().port))
+}).listen(0, '127.0.0.1', () => parentPort.postMessage(server.address().port))
 `
 
 const UTF8_FLOOD = '<p>' + 'flooded paragraph '.repeat(2000) + '</p>'
@@ -369,8 +369,15 @@ const runFloodingCompressedServer = async (
   })
   t.teardown(() => worker.terminate())
   const [port] = await once(worker, 'message')
-  return `http://localhost:${port}`
+  return `http://127.0.0.1:${port}`
 }
+
+test('the flooding server listens on the IPv4 loopback only', async t => {
+  const { port } = new URL(await runFloodingCompressedServer(t, { encoding: 'gzip' }))
+
+  t.true(await isReachable('127.0.0.1', port))
+  t.false(await isReachable('::1', port))
+})
 
 const STALL = 500
 
