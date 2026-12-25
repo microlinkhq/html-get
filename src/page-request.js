@@ -46,18 +46,16 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
   const { beforeError } = opts.hooks ?? {}
   let { afterResponse = [] } = opts.hooks ?? {}
-  let hookRetry = {}
   let stream
   let aborting
 
   const stopWatchingSignal = () => aborting?.[Symbol.dispose]()
 
-  const retryWith = async (updatedOptions = {}) => {
-    hookRetry = updatedOptions
-    throw new RetryError(stream)
+  const retryWith = async ({ preserveHooks, ...updatedOptions } = {}) => {
+    throw Object.assign(new RetryError(stream), { hookRetry: { preserveHooks, updatedOptions } })
   }
 
-  const acceptHookRetry = ({ preserveHooks, ...updatedOptions }) => {
+  const acceptHookRetry = ({ preserveHooks, updatedOptions }) => {
     if (!preserveHooks) afterResponse = []
     throwHttpErrors = updatedOptions.throwHttpErrors ?? throwHttpErrors
     return { ...toGotOptions(updatedOptions), throwHttpErrors: false }
@@ -98,7 +96,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
         })
       })
       nextStream.on('retry', (retryCount, error, createRetryStream) => {
-        const overrides = error instanceof RetryError ? acceptHookRetry(hookRetry) : undefined
+        const overrides = error.hookRetry && acceptHookRetry(error.hookRetry)
         attempt(createRetryStream(overrides))
       })
       nextStream.on('error', error => {

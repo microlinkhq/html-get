@@ -654,6 +654,39 @@ test('a cached response is answered', async t => {
   t.is(res.body.toString(), HTML)
 })
 
+test('the hook retry that gets through applies its own options', async t => {
+  const seen = []
+  const url = await runGatedServer(t, (req, res) => {
+    seen.push(req.headers.authorization)
+    res.end('ok')
+  })
+
+  await pageRequest(String(url), {
+    retry: 0,
+    hooks: {
+      afterResponse: [
+        async (response, retry) => {
+          if (response.statusCode !== 401) return response
+          const first = await retry({ headers: { authorization: 'a' } }).catch(error => error)
+          await retry({ headers: { authorization: 'b' } }).catch(() => {})
+          throw first
+        }
+      ]
+    }
+  }).response
+
+  t.deepEqual(seen, ['a'])
+})
+
+test('a hook retry with options that are not an object rejects', async t => {
+  t.timeout(5000)
+  const url = await runServer(t, (_, res) => res.end('ok'))
+
+  await t.throwsAsync(
+    pageRequest(String(url), { hooks: { afterResponse: [(_, retry) => retry(null)] } }).response
+  )
+})
+
 test('a followRedirect function is asked once', async t => {
   const url = await runServer(t, (_, res) => res.writeHead(302, { location: '/x' }).end())
   let calls = 0
