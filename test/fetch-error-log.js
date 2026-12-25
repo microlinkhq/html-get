@@ -28,7 +28,7 @@ test('a refused connect logs its code', async t => {
 })
 
 test('a refused connect to every address of a host logs each attempt', async t => {
-  const everyFamily = `lookup: (hostname, options, callback) => callback(null, [
+  const everyFamily = `dnsLookup: (hostname, options, callback) => callback(null, [
     { address: '127.0.0.1', family: 4 },
     { address: '::1', family: 6 }
   ])`
@@ -40,7 +40,7 @@ test('a refused connect to every address of a host logs each attempt', async t =
 })
 
 test('an empty AggregateError omits errors from the log', async t => {
-  const emptyAggregate = `lookup: (hostname, options, callback) =>
+  const emptyAggregate = `dnsLookup: (hostname, options, callback) =>
     callback(new AggregateError([], 'empty'))`
   const log = await fetchLog('http://empty.test/', emptyAggregate)
   t.regex(log, /fetch:error .*message=empty/)
@@ -48,7 +48,7 @@ test('an empty AggregateError omits errors from the log', async t => {
 })
 
 test('AggregateError attempts without code or address format without undefined or throwing', async t => {
-  const mixedAttempts = `lookup: (hostname, options, callback) =>
+  const mixedAttempts = `dnsLookup: (hostname, options, callback) =>
     callback(new AggregateError([
       null,
       Object.assign(new Error('connect timed out'), { code: 'ETIMEDOUT' }),

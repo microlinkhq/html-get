@@ -1,0 +1,121 @@
+'use strict'
+
+const { addAbortListener, EventEmitter } = require('events')
+const { default: got, AbortError, HTTPError, RetryError } = require('got')
+
+const FORWARDED_EVENTS = ['request', 'response', 'redirect']
+const DECOMPRESSION_DROPPED_HEADERS = ['content-encoding', 'content-length']
+
+const isResponseOk = response => {
+  const { statusCode } = response
+  if ((statusCode >= 200 && statusCode <= 299) || statusCode === 304) return true
+  if (statusCode < 300 || statusCode > 399) return false
+  const { followRedirect } = response.request.options
+  if (typeof followRedirect !== 'function') return !followRedirect
+  return response.ok ?? !followRedirect(response)
+}
+
+const keepWireHeaders = ({ headers, rawHeaders = [] }) => {
+  for (const name of DECOMPRESSION_DROPPED_HEADERS) {
+    const values = rawHeaders.filter(
+      (_, index) => index % 2 && rawHeaders[index - 1].toLowerCase() === name
+    )
+    if (values.length > 0) headers[name] = values.join(', ')
+  }
+}
+
+const toGotOptions = opts => {
+  const options = { ...opts }
+  if (typeof options.timeout === 'number') options.timeout = { request: options.timeout }
+  if (typeof options.retry === 'number') options.retry = { limit: options.retry }
+  return options
+}
+
+const runBeforeError = async (error, hooks = []) => {
+  for (const hook of hooks) error = await hook(error)
+  return error
+}
+
+/**
+ * `got.stream` that settles as got's promise API does. The promise API of got 12
+ * and later emits `response` once the body is read, too late to limit it, and a
+ * got stream does not run `afterResponse` hooks. Failures go back to got through
+ * `_beforeError`, as got's promise API does, so got alone decides what it retries.
+ */
+const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
+  const req = new EventEmitter()
+  const { beforeError } = opts.hooks ?? {}
+  let { afterResponse = [] } = opts.hooks ?? {}
+  let stream
+  let aborting
+
+  const stopWatchingSignal = () => aborting?.[Symbol.dispose]()
+
+  const retryWith = async ({ preserveHooks, ...updatedOptions } = {}) => {
+    throw Object.assign(new RetryError(stream), { hookRetry: { preserveHooks, updatedOptions } })
+  }
+
+  const acceptHookRetry = ({ preserveHooks, updatedOptions }) => {
+    if (!preserveHooks) afterResponse = []
+    throwHttpErrors = updatedOptions.throwHttpErrors ?? throwHttpErrors
+    return { ...toGotOptions(updatedOptions), throwHttpErrors: false }
+  }
+
+  req.resolvesWith = res => !throwHttpErrors || isResponseOk(res)
+
+  req.response = new Promise((resolve, reject) => {
+    const rejectHttpError = async error =>
+      reject(await runBeforeError(error, beforeError).catch(hookError => hookError))
+
+    const finish = async (res, body) => {
+      res.rawBody = res.body = body
+      let response = res
+      for (const hook of afterResponse) {
+        response = await hook(response, retryWith)
+        if (stream.destroyed) return
+      }
+      if (!isResponseOk(response)) throw new HTTPError(response)
+      resolve(response)
+    }
+
+    const attempt = nextStream => {
+      stopWatchingSignal()
+      stream = nextStream
+      const chunks = []
+      nextStream.on('response', keepWireHeaders)
+      for (const event of FORWARDED_EVENTS) {
+        nextStream.on(event, (...args) => req.emit(event, ...args))
+      }
+      nextStream.on('response', res => {
+        nextStream.on('data', chunk => chunks.push(chunk))
+        nextStream.on('end', () => {
+          const { signal } = nextStream.options
+          aborting =
+            signal && addAbortListener(signal, () => nextStream.destroy(new AbortError(nextStream)))
+          finish(res, Buffer.concat(chunks)).catch(error => nextStream._beforeError(error))
+        })
+      })
+      nextStream.on('retry', (retryCount, error, createRetryStream) => {
+        const overrides = error.hookRetry && acceptHookRetry(error.hookRetry)
+        attempt(createRetryStream(overrides))
+      })
+      nextStream.on('error', error => {
+        if (!(error instanceof HTTPError)) return reject(error)
+        if (!throwHttpErrors) return resolve(error.response)
+        rejectHttpError(error)
+      })
+      nextStream.end()
+    }
+
+    req.cancel = () => {
+      stream?.destroy()
+      reject(new Error('The request was cancelled'))
+    }
+
+    attempt(got.stream(url, { ...toGotOptions(opts), throwHttpErrors: false }))
+  }).finally(stopWatchingSignal)
+
+  return req
+}
+
+module.exports = pageRequest

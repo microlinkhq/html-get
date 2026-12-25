@@ -1,16 +1,11 @@
 'use strict'
 
-const { isResponseOk } = require('@kikobeats/got/dist/source/core/utils/is-response-ok')
-
 const { getContentLength, getContentType } = require('./util')
 const { getOfficeFormat } = require('./office')
 
 const HTML_DOCUMENT_TYPES = ['text/html', 'application/xhtml+xml']
 
-const resolvesWithBody = res => isResponseOk(res) || !res.request.options.throwHttpErrors
-
-const resolvesWithHtml = res =>
-  HTML_DOCUMENT_TYPES.includes(getContentType(res.headers)) && resolvesWithBody(res)
+const isHtml = res => HTML_DOCUMENT_TYPES.includes(getContentType(res.headers))
 
 const onBytesReadBeforeError = (res, listener) =>
   res.on('data', chunk => {
@@ -23,7 +18,9 @@ const recordHtmlBody = req => {
     chunks = []
   })
   req.on('response', res => {
-    if (resolvesWithHtml(res)) onBytesReadBeforeError(res, chunk => chunks.push(chunk))
+    if (isHtml(res) && req.resolvesWith(res)) {
+      onBytesReadBeforeError(res, chunk => chunks.push(chunk))
+    }
   })
   return () => Buffer.concat(chunks)
 }

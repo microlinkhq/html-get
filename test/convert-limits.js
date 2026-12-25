@@ -4,6 +4,7 @@ const path = require('path')
 const fs = require('fs')
 const os = require('os')
 const { promisify } = require('util')
+const { gzipSync } = require('zlib')
 const execFile = promisify(require('child_process').execFile)
 
 const { runServer, test } = require('./helpers')
@@ -162,6 +163,30 @@ test('a pdf over the size threshold gets the output arguments and the time left'
   t.false(received.opts.signal.aborted)
   t.true(received.opts.timeout > 0)
   t.true(received.opts.timeout <= FETCH_TIMEOUT)
+})
+
+test('a compressed pdf is measured against the size threshold once decoded', async t => {
+  let received
+  const body = Buffer.alloc(getHTML.PDF_SIZE_TRESHOLD + 1)
+  body.write('%PDF-1.4 ')
+  const compressed = gzipSync(body)
+  const url = await runServer(t, (_, res) => {
+    res.writeHead(200, {
+      'content-type': 'application/pdf',
+      'content-encoding': 'gzip',
+      'content-length': compressed.length
+    })
+    res.end(compressed)
+  })
+
+  await getHTML(String(url), {
+    prerender: false,
+    mutool: async args => {
+      received = args
+    }
+  })
+
+  t.true(received.includes('-o '))
 })
 
 test('canceling getHTML aborts a conversion in progress', async t => {
