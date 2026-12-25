@@ -373,8 +373,9 @@ const runFloodingCompressedServer = async (
 }
 
 test('the flooding server listens on the IPv4 loopback only', async t => {
-  const { port } = new URL(await runFloodingCompressedServer(t, { encoding: 'gzip' }))
+  const { hostname, port } = new URL(await runFloodingCompressedServer(t, { encoding: 'gzip' }))
 
+  t.is(hostname, '127.0.0.1')
   t.true(await isReachable('127.0.0.1', port))
   t.false(await isReachable('::1', port))
 })
