@@ -1,6 +1,7 @@
 'use strict'
 
-const { once } = require('events')
+const { getEventListeners, once } = require('events')
+const { setImmediate } = require('timers/promises')
 const { runServer, test } = require('./helpers')
 
 const pageRequest = require('../src/page-request')
@@ -514,6 +515,24 @@ test('a followRedirect function is asked once', async t => {
 
   t.is(res.statusCode, 302)
   t.is(calls, 1)
+})
+
+test('a redirect got would follow but has no location is an http error', async t => {
+  const url = await runServer(t, (_, res) => res.writeHead(302).end())
+
+  await t.throwsAsync(pageRequest(String(url), { followRedirect: () => true }).response, {
+    name: 'HTTPError'
+  })
+})
+
+test('a settled request leaves no abort listener on its signal', async t => {
+  const url = await runServer(t, (_, res) => res.end('ok'))
+  const { signal } = new AbortController()
+
+  await pageRequest(String(url), { signal }).response
+  await setImmediate()
+
+  t.is(getEventListeners(signal, 'abort').length, 0)
 })
 
 test('invalid options reject', async t => {
