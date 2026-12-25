@@ -558,6 +558,41 @@ for (const how of ['abort', 'cancel']) {
   })
 }
 
+test('a redirect a hook builds is judged by the followRedirect function', async t => {
+  const url = await runServer(t, (_, res) => res.end('ok'))
+
+  const res = await pageRequest(String(url), {
+    followRedirect: () => false,
+    hooks: { afterResponse: [({ request }) => ({ statusCode: 302, request })] }
+  }).response
+
+  t.is(res.statusCode, 302)
+})
+
+test('a hook retry with another signal is watched on that signal', async t => {
+  const url = await runGatedServer(t, (_, res) => res.end('ok'))
+  const first = new AbortController()
+  const { signal } = new AbortController()
+
+  const res = await pageRequest(String(url), {
+    signal: first.signal,
+    retry: 0,
+    hooks: {
+      afterResponse: [
+        (response, retry) => {
+          if (response.statusCode === 200) {
+            first.abort()
+            return response
+          }
+          return retry({ headers: { authorization: 'x' }, signal, preserveHooks: true })
+        }
+      ]
+    }
+  }).response
+
+  t.is(res.statusCode, 200)
+})
+
 test('a followRedirect function is asked once', async t => {
   const url = await runServer(t, (_, res) => res.writeHead(302, { location: '/x' }).end())
   let calls = 0

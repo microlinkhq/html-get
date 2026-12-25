@@ -10,7 +10,8 @@ const isResponseOk = response => {
   if ((statusCode >= 200 && statusCode <= 299) || statusCode === 304) return true
   if (statusCode < 300 || statusCode > 399) return false
   const { followRedirect } = response.request.options
-  return typeof followRedirect === 'function' ? response.ok : !followRedirect
+  if (typeof followRedirect !== 'function') return !followRedirect
+  return response.ok ?? !followRedirect(response)
 }
 
 const toGotOptions = opts => {
@@ -34,7 +35,6 @@ const runBeforeError = async (error, hooks = []) => {
 const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
   const { beforeError } = opts.hooks ?? {}
-  const { signal } = opts
   let { afterResponse = [] } = opts.hooks ?? {}
   let retryOptions
   let stream
@@ -76,6 +76,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       nextStream.on('response', res => {
         nextStream.on('data', chunk => chunks.push(chunk))
         nextStream.on('end', () => {
+          const { signal } = nextStream.options
           aborting =
             signal && addAbortListener(signal, () => nextStream.destroy(new AbortError(nextStream)))
           finish(res, Buffer.concat(chunks)).catch(error => nextStream._beforeError(error))
