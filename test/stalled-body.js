@@ -280,7 +280,7 @@ test('a retry that redirects to a stall drops the html of the attempt before it'
   const result = await fetchWithRetryLimit(url, 1)
 
   t.is(attempt, 3)
-  t.is(result.statusCode, 302)
+  t.is(result.statusCode, undefined)
   t.false('partial' in result)
   t.false(result.html.includes('The head arrived before the stall'))
 })

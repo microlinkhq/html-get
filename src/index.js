@@ -8,7 +8,7 @@ const { execFileSync } = require('child_process')
 const PCancelable = require('p-cancelable')
 const { AbortError } = require('p-retry')
 const htmlEncode = require('html-encode')
-const got = require('@kikobeats/got')
+const { HTTPError, ReadError, TimeoutError } = require('got')
 const crypto = require('crypto')
 const $ = require('tinyspawn')
 const path = require('path')
@@ -18,6 +18,7 @@ const { getContentLength, getContentType } = require('./util')
 const { recordHtmlBody, limitBody } = require('./body')
 const { getOfficeFormat, isOfficeUrl } = require('./office')
 const { extractSafe, isPdf } = require('./pdf')
+const pageRequest = require('./page-request')
 const { firstImage } = require('./pdf/first-image')
 const autoDomains = require('./auto-domains')
 const addHtml = require('./html')
@@ -46,20 +47,15 @@ const firstImageSafe = async (filepath, url, opts) => {
   }
 }
 
-// `URL#hash` is empty both when the fragment is missing and when it is
-// empty. An empty fragment is still present on `href`, and it must win.
-const inheritRequestFragment = (options, response) => {
-  if (!options.url.href.includes('#')) options.url.hash = new URL(response.url).hash
-}
-
-const isBodyCut = error => error instanceof got.TimeoutError || error instanceof got.ReadError
+const isBodyCut = error => error instanceof TimeoutError || error instanceof ReadError
 
 const describeAttempt = attempt =>
   [attempt?.code || attempt?.message, attempt?.address].filter(Boolean).join(' ')
 
 const describeAttempts = error => {
-  if (!Array.isArray(error.errors)) return {}
-  const errors = error.errors.map(describeAttempt).filter(Boolean).join(',')
+  const attempts = error.cause?.errors
+  if (!Array.isArray(attempts)) return {}
+  const errors = attempts.map(describeAttempt).filter(Boolean).join(',')
   return errors ? { errors } : {}
 }
 
@@ -115,14 +111,9 @@ const fetch = PCancelable.fn(
         : undefined
     })
 
-    const req = got(url, {
+    const req = pageRequest(url, {
       ...opts,
-      hooks: {
-        ...opts.hooks,
-        beforeRedirect: [inheritRequestFragment].concat(opts.hooks?.beforeRedirect || [])
-      },
-      timeout: reqTimeout,
-      responseType: 'buffer'
+      timeout: reqTimeout
     })
 
     onCancel.shouldReject = false
@@ -134,12 +125,16 @@ const fetch = PCancelable.fn(
     })
 
     const redirects = []
-    req.on('redirect', res => redirects.push({ statusCode: res.statusCode, url: res.url }))
-    const readHtmlBody = recordHtmlBody(req)
+    let lastRedirect
+    req.on('redirect', (updatedOptions, res) => {
+      lastRedirect = res
+      redirects.push({ statusCode: res.statusCode, url: res.url })
+    })
+    const readHtmlBody = recordHtmlBody(req, opts)
     const bodyLimit = limitBody(req, url, { maxBodySize, maxDocumentSize, pandoc })
 
     try {
-      const res = await req
+      const res = await req.response
 
       let pdfMeta
       let asDocument = false
@@ -228,6 +223,7 @@ const fetch = PCancelable.fn(
     } catch (error) {
       const limited = bodyLimit.reached
       const response = limited ? bodyLimit.response : error.response
+      const reached = response ?? lastRedirect
       debug(limited ? 'fetch:limit' : 'fetch:error', {
         url,
         code: error.code,
@@ -236,12 +232,10 @@ const fetch = PCancelable.fn(
         reflect
       })
       const errorHtml =
-        error instanceof got.HTTPError
-          ? await encodeBody(response.body, response, toEncode)
-          : undefined
+        error instanceof HTTPError ? await encodeBody(response.body, response, toEncode) : undefined
       const answer = {
-        url: response ? response.url : url,
-        headers: response ? response.headers : {},
+        url: reached ? reached.url : url,
+        headers: reached ? reached.headers : {},
         statusCode: response ? response.statusCode : undefined,
         redirects,
         ...(errorHtml && { errorHtml })

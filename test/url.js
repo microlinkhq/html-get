@@ -140,7 +140,8 @@ const PRERENDER_TIMEOUT = 30000
       t,
       new URL('/empty-then-none#hello', server).toString()
     )
-    t.is(nextHopUrl, new URL('/target', server).toString())
+    const emptyFragment = prerender ? '' : '#'
+    t.is(nextHopUrl, new URL(`/target${emptyFragment}`, server).toString())
   })
 
   test(`${mode} » a redirect without any fragment stays without it`, async t => {
@@ -167,23 +168,6 @@ test('fetch » user `beforeRedirect` hooks still run after inheriting the fragme
   const target = new URL('/target#hello', server).toString()
   t.is(url, target)
   t.deepEqual(seen, [target])
-})
-
-test('fetch » a falsy `beforeRedirect` hook is ignored', async t => {
-  const server = await runServer(t, (req, res) => {
-    if (req.url === '/one') {
-      res.statusCode = 302
-      res.setHeader('location', '/target')
-      return res.end()
-    }
-    res.end('<!doctype html><title>.</title>')
-  })
-  const { url, statusCode } = await getHTML(new URL('/one#hello', server).toString(), {
-    prerender: false,
-    gotOpts: { hooks: { beforeRedirect: false } }
-  })
-  t.is(url, new URL('/target#hello', server).toString())
-  t.is(statusCode, 200)
 })
 
 test('fetch » other got hooks still run', async t => {

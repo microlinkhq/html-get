@@ -1,29 +1,26 @@
 'use strict'
 
-const { isResponseOk } = require('@kikobeats/got/dist/source/core/utils/is-response-ok')
-
 const { getContentLength, getContentType } = require('./util')
 const { getOfficeFormat } = require('./office')
+const { isResponseOk } = require('./page-request')
 
 const HTML_DOCUMENT_TYPES = ['text/html', 'application/xhtml+xml']
 
-const resolvesWithBody = res => isResponseOk(res) || !res.request.options.throwHttpErrors
-
-const resolvesWithHtml = res =>
-  HTML_DOCUMENT_TYPES.includes(getContentType(res.headers)) && resolvesWithBody(res)
+const isHtml = res => HTML_DOCUMENT_TYPES.includes(getContentType(res.headers))
 
 const onBytesReadBeforeError = (res, listener) =>
   res.on('data', chunk => {
     if (Buffer.isBuffer(chunk)) listener(chunk)
   })
 
-const recordHtmlBody = req => {
+const recordHtmlBody = (req, { throwHttpErrors = true } = {}) => {
   let chunks = []
   req.on('request', () => {
     chunks = []
   })
   req.on('response', res => {
-    if (resolvesWithHtml(res)) onBytesReadBeforeError(res, chunk => chunks.push(chunk))
+    const resolvesWithBody = isResponseOk(res) || !throwHttpErrors
+    if (isHtml(res) && resolvesWithBody) onBytesReadBeforeError(res, chunk => chunks.push(chunk))
   })
   return () => Buffer.concat(chunks)
 }

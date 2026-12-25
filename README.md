@@ -151,7 +151,7 @@ html-get removes every file it asked for once the fetch ends, whether the conver
 
 Type: `object`
 
-It passes configuration object to [got](https://www.npmjs.com/package/got) under `'fetch'` strategy.
+It passes configuration object to [got 16](https://www.npmjs.com/package/got) under `'fetch'` strategy. `timeout` and `retry` also accept a number, for `timeout.request` and `retry.limit`.
 
 ##### headers
 
