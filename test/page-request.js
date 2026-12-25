@@ -594,6 +594,66 @@ test('a hook retry with another signal is watched on that signal', async t => {
   t.is(res.statusCode, 200)
 })
 
+test('the signal of a hook retry aborts its pending hook', async t => {
+  const url = await runGatedServer(t, (_, res) => res.end('ok'))
+  const second = new AbortController()
+
+  await t.throwsAsync(
+    pageRequest(String(url), {
+      signal: new AbortController().signal,
+      retry: 0,
+      hooks: {
+        afterResponse: [
+          (response, retry) => {
+            if (response.statusCode !== 200) {
+              const headers = { authorization: 'x' }
+              return retry({ headers, signal: second.signal, preserveHooks: true })
+            }
+            setImmediate().then(() => second.abort())
+            return new Promise(() => {})
+          }
+        ]
+      }
+    }).response,
+    { name: 'AbortError' }
+  )
+})
+
+test('a hook retry the hook gives up on leaves no options behind', async t => {
+  const seen = []
+  const url = await runServer(t, (req, res) => {
+    seen.push(req.headers.authorization)
+    res.writeHead(seen.length === 1 ? 503 : 200).end()
+  })
+
+  await pageRequest(String(url), {
+    retry: immediateRetry,
+    hooks: {
+      afterResponse: [
+        (response, retry) =>
+          response.statusCode === 503
+            ? retry({ headers: { authorization: 'abandoned' } }).catch(() => response)
+            : response
+      ]
+    }
+  }).response
+
+  t.deepEqual(seen, [undefined, undefined])
+})
+
+test('a cached response is answered', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.writeHead(200, { 'cache-control': 'max-age=60' }).end(HTML)
+  })
+  const opts = { cache: new Map() }
+
+  await pageRequest(String(url), opts).response
+  const res = await pageRequest(String(url), opts).response
+
+  t.true(res.isFromCache)
+  t.is(res.body.toString(), HTML)
+})
+
 test('a followRedirect function is asked once', async t => {
   const url = await runServer(t, (_, res) => res.writeHead(302, { location: '/x' }).end())
   let calls = 0

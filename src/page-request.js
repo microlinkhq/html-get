@@ -15,7 +15,7 @@ const isResponseOk = response => {
   return response.ok ?? !followRedirect(response)
 }
 
-const keepWireHeaders = ({ headers, rawHeaders }) => {
+const keepWireHeaders = ({ headers, rawHeaders = [] }) => {
   for (const name of DECOMPRESSION_DROPPED_HEADERS) {
     const values = rawHeaders.filter(
       (_, index) => index % 2 && rawHeaders[index - 1].toLowerCase() === name
@@ -46,17 +46,21 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
   const { beforeError } = opts.hooks ?? {}
   let { afterResponse = [] } = opts.hooks ?? {}
-  let retryOptions
+  let hookRetry = {}
   let stream
   let aborting
 
   const stopWatchingSignal = () => aborting?.[Symbol.dispose]()
 
-  const retryWith = async ({ preserveHooks, ...updatedOptions } = {}) => {
+  const retryWith = async (updatedOptions = {}) => {
+    hookRetry = updatedOptions
+    throw new RetryError(stream)
+  }
+
+  const acceptHookRetry = ({ preserveHooks, ...updatedOptions }) => {
     if (!preserveHooks) afterResponse = []
     throwHttpErrors = updatedOptions.throwHttpErrors ?? throwHttpErrors
-    retryOptions = { ...toGotOptions(updatedOptions), throwHttpErrors: false }
-    throw new RetryError(stream)
+    return { ...toGotOptions(updatedOptions), throwHttpErrors: false }
   }
 
   req.resolvesWith = res => !throwHttpErrors || isResponseOk(res)
@@ -94,8 +98,8 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
         })
       })
       nextStream.on('retry', (retryCount, error, createRetryStream) => {
-        attempt(createRetryStream(retryOptions))
-        retryOptions = undefined
+        const overrides = error instanceof RetryError ? acceptHookRetry(hookRetry) : undefined
+        attempt(createRetryStream(overrides))
       })
       nextStream.on('error', error => {
         if (!(error instanceof HTTPError)) return reject(error)
