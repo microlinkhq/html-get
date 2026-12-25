@@ -2,6 +2,83 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 3.0.0 (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* `gotOpts` follows got 16: `lookup` is now `dnsLookup`, and
+`beforeRetry` hooks receive the error instead of the options. A redirect whose target
+never answers has no `statusCode`, instead of the status of the redirect.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+* fix: let got decide what a fetched page retries
+
+A custom calculateDelay lost the http error and its body, a hook retry of a
+retried status was thrown away, cancel left hook retries running and a
+followRedirect function read as true.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* test: lock the page request conditions
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* fix: record the partial html a hook retry does not throw on
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* test: cover a bare hook retry and cancel without a stream
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* fix: retry, abort and follow redirects as got's promise api does
+
+With throwHttpErrors false a retryable status was not retried, a signal
+did not abort while a hook ran and a followRedirect function was asked twice.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* test: lock the redirect answer and the abort listener cleanup
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* fix: abort while got waits to retry
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* fix: run no further hook once the request is aborted or cancelled
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* fix: judge a hook-built redirect and watch the signal of the running attempt
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* fix: keep the headers and pdf size check of a compressed response
+
+got 16 drops content-encoding and content-length once it decompresses, so a
+compressed pdf over the threshold went through mutool stdout.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* test: a chunked response gets no length header
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* fix: answer cached responses and drop the options of an abandoned hook retry
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+* fix: keep each hook retry's options on its own error
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+
+### Features
+
+* move to got 16 ([#351](https://github.com/microlinkhq/html-get/issues/351)) ([4a24fd7](https://github.com/microlinkhq/html-get/commit/4a24fd70eb7199b1ffd0082234f4d5f5f3e22b40))
+
 ## 2.32.0 (2026-12-21)
 
 
