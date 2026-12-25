@@ -14,7 +14,7 @@ const $ = require('tinyspawn')
 const path = require('path')
 const os = require('os')
 
-const { getContentLength, getContentType } = require('./util')
+const { getContentType } = require('./util')
 const { recordHtmlBody, limitBody } = require('./body')
 const { getOfficeFormat, isOfficeUrl } = require('./office')
 const { extractSafe, isPdf } = require('./pdf')
@@ -155,7 +155,7 @@ const fetch = PCancelable.fn(
           try {
             let converted
             const source = `${file.path}${pageRange(maxPdfPages)}`
-            if (getContentLength(res.headers) > PDF_SIZE_TRESHOLD) {
+            if (res.body.length > PDF_SIZE_TRESHOLD) {
               const ofile = temporalFile(`${url}-pdf`, 'pdf')
               await mutool(`${WITHOUT_IMAGES} -o ${ofile.path} ${source}`, convertOpts())
               converted = await readFile(ofile.path, 'utf-8')

@@ -4,6 +4,7 @@ const { addAbortListener, EventEmitter } = require('events')
 const { default: got, AbortError, HTTPError, RetryError } = require('got')
 
 const FORWARDED_EVENTS = ['request', 'response', 'redirect']
+const DECOMPRESSION_DROPPED_HEADERS = ['content-encoding', 'content-length']
 
 const isResponseOk = response => {
   const { statusCode } = response
@@ -12,6 +13,15 @@ const isResponseOk = response => {
   const { followRedirect } = response.request.options
   if (typeof followRedirect !== 'function') return !followRedirect
   return response.ok ?? !followRedirect(response)
+}
+
+const keepWireHeaders = ({ headers, rawHeaders }) => {
+  for (const name of DECOMPRESSION_DROPPED_HEADERS) {
+    const values = rawHeaders.filter(
+      (_, index) => index % 2 && rawHeaders[index - 1].toLowerCase() === name
+    )
+    if (values.length > 0) headers[name] = values.join(', ')
+  }
 }
 
 const toGotOptions = opts => {
@@ -70,6 +80,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       stopWatchingSignal()
       stream = nextStream
       const chunks = []
+      nextStream.on('response', keepWireHeaders)
       for (const event of FORWARDED_EVENTS) {
         nextStream.on(event, (...args) => req.emit(event, ...args))
       }

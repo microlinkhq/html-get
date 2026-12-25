@@ -2,6 +2,7 @@
 
 const { getEventListeners, once } = require('events')
 const { setImmediate } = require('timers/promises')
+const { gzipSync } = require('zlib')
 const { runServer, test } = require('./helpers')
 
 const pageRequest = require('../src/page-request')
@@ -619,6 +620,20 @@ test('a settled request leaves no abort listener on its signal', async t => {
   await setImmediate()
 
   t.is(getEventListeners(signal, 'abort').length, 0)
+})
+
+test('a decompressed response keeps its encoding and length headers', async t => {
+  const body = gzipSync(HTML)
+  const url = await runServer(t, (_, res) => {
+    res.writeHead(200, { 'Content-Encoding': 'gzip', 'Content-Length': body.length })
+    res.end(body)
+  })
+
+  const res = await pageRequest(String(url), {}).response
+
+  t.is(res.body.toString(), HTML)
+  t.is(res.headers['content-encoding'], 'gzip')
+  t.is(res.headers['content-length'], String(body.length))
 })
 
 test('invalid options reject', async t => {
