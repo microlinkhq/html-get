@@ -38,6 +38,9 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   let { afterResponse = [] } = opts.hooks ?? {}
   let retryOptions
   let stream
+  let aborting
+
+  const stopWatchingSignal = () => aborting?.[Symbol.dispose]()
 
   const retryWith = async ({ preserveHooks, ...updatedOptions } = {}) => {
     if (!preserveHooks) afterResponse = []
@@ -61,6 +64,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
     }
 
     const attempt = nextStream => {
+      stopWatchingSignal()
       stream = nextStream
       const chunks = []
       for (const event of FORWARDED_EVENTS) {
@@ -69,11 +73,9 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       nextStream.on('response', res => {
         nextStream.on('data', chunk => chunks.push(chunk))
         nextStream.on('end', () => {
-          const aborting =
+          aborting =
             signal && addAbortListener(signal, () => nextStream.destroy(new AbortError(nextStream)))
-          finish(res, Buffer.concat(chunks))
-            .catch(error => nextStream._beforeError(error))
-            .finally(() => aborting?.[Symbol.dispose]())
+          finish(res, Buffer.concat(chunks)).catch(error => nextStream._beforeError(error))
         })
       })
       nextStream.on('retry', (retryCount, error, createRetryStream) => {
@@ -94,7 +96,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
     }
 
     attempt(got.stream(url, { ...toGotOptions(opts), throwHttpErrors: false }))
-  })
+  }).finally(stopWatchingSignal)
 
   return req
 }

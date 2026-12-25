@@ -507,6 +507,30 @@ test('a signal aborts while a hook is pending', async t => {
   )
 })
 
+test('a signal aborts while got waits to retry', async t => {
+  t.timeout(5000)
+  const url = await runServer(t, (_, res) => res.writeHead(503).end())
+  const controller = new AbortController()
+  const request = pageRequest(String(url), {
+    signal: controller.signal,
+    retry: { limit: 1, calculateDelay: ({ computedValue }) => computedValue && 30000 }
+  })
+  request.on('response', () => setTimeout(() => controller.abort(), 100))
+
+  await t.throwsAsync(request.response, { name: 'AbortError' })
+})
+
+test('a signal does not abort the retry it was watching before', async t => {
+  const state = { hits: 0 }
+  const url = await runFlakyServer(t, state)
+  const { signal } = new AbortController()
+
+  await pageRequest(String(url), { signal, retry: immediateRetry }).response
+  await setImmediate()
+
+  t.is(getEventListeners(signal, 'abort').length, 0)
+})
+
 test('a followRedirect function is asked once', async t => {
   const url = await runServer(t, (_, res) => res.writeHead(302, { location: '/x' }).end())
   let calls = 0
