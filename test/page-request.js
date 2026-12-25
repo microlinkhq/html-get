@@ -436,6 +436,30 @@ test('a hook retry drops the authorization header on another origin', async t =>
   t.is(authorization, undefined)
 })
 
+test('a hook can retry without changing any option', async t => {
+  let hits = 0
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = ++hits === 1 ? 401 : 200
+    res.end()
+  })
+
+  const res = await pageRequest(String(url), {
+    retry: 0,
+    hooks: {
+      afterResponse: [(response, retry) => (response.statusCode === 401 ? retry() : response)]
+    }
+  }).response
+
+  t.is(res.statusCode, 200)
+})
+
+test('cancel is safe when got refuses the options', async t => {
+  const req = pageRequest('https://example.com', { url: 'https://example.com' })
+
+  t.notThrows(() => req.cancel())
+  await t.throwsAsync(req.response)
+})
+
 test('invalid options reject', async t => {
   await t.throwsAsync(pageRequest('https://example.com', { timeout: 'soon' }).response)
 })
