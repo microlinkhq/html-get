@@ -308,6 +308,17 @@ test('only css whitespace can surround a css url', t => {
   t.is(rewriteStylesheet("url(\u00a0'a.png')"), "url(\u00a0'a.png')")
 })
 
+test('a css url that only javascript reads as blank or absolute is resolved', t => {
+  t.is(
+    rewriteStylesheet('url(\u00a0http://cdn.test/a.png)'),
+    'url(https://example.com/dir/%C2%A0http://cdn.test/a.png)'
+  )
+  t.is(rewriteStylesheet('url("\u00a0")'), 'url("https://example.com/dir/%C2%A0")')
+  for (const css of ['url( http://cdn.test/a.png)', 'url(" \tdata:,a")']) {
+    t.is(rewriteStylesheet(css), css)
+  }
+})
+
 test('a page url cannot break out of a rewritten css url', t => {
   const page = "https://example.com/it's(1)/page"
   t.is(rewriteStylesheet('url(a.png)', page), 'url(https://example.com/it%27s%281%29/a.png)')
