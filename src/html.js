@@ -172,8 +172,21 @@ const rewriteHtmlUrls = ({ $, url }) => {
   })
 }
 
-const REGEX_CSS_URL_OR_SKIPPED_TEXT =
-  /\/\*[\s\S]*?(?:\*\/|$)|\\[\s\S]|url\((?:\s*"((?:\\.|[^"\\\n\r\f])*)"\s*|\s*'((?:\\.|[^'\\\n\r\f])*)'\s*|([^"'()\\]*))\)|"(?:\\[\s\S]|[^"\\\n\r\f])*"|'(?:\\[\s\S]|[^'\\\n\r\f])*'/gi
+const REGEX_CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/
+
+const REGEX_CSS_ESCAPE = /\\[\s\S]/
+
+const REGEX_CSS_URL =
+  /url\((?:\s*"((?:\\.|[^"\\\n\r\f])*)"\s*|\s*'((?:\\.|[^'\\\n\r\f])*)'\s*|([^"'()\\]*))\)/
+
+const REGEX_CSS_STRING = /"(?:\\[\s\S]|[^"\\\n\r\f])*"|'(?:\\[\s\S]|[^'\\\n\r\f])*'/
+
+const REGEX_CSS_URL_OR_SKIPPED_TEXT = new RegExp(
+  [REGEX_CSS_COMMENT, REGEX_CSS_ESCAPE, REGEX_CSS_URL, REGEX_CSS_STRING]
+    .map(regex => regex.source)
+    .join('|'),
+  'gi'
+)
 
 const CSS_URL_BREAKERS = { '"': /"/g, "'": /'/g, '': /["'()]/g }
 
