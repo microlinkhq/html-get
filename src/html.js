@@ -159,13 +159,18 @@ const forEachElement = ($, visit) =>
 
 const LONG_TEXT_LENGTH = 1024
 
-// parse5 adds a text one character at a time, and V8 keeps every piece until
-// something reads the whole string: over ten times the size of the text.
+// parse5 builds text, comment, and attribute strings one character at a time,
+// and V8 keeps every piece until something reads the whole string: over ten
+// times the size of the text.
 const joinPieces = text => Number(text)
 
 const joinLongTexts = $ =>
-  forEachNode($, ({ data }) => {
+  forEachNode($, ({ data, attribs }) => {
     if (data?.length >= LONG_TEXT_LENGTH) joinPieces(data)
+    for (const attr in attribs) {
+      const value = attribs[attr]
+      if (value.length >= LONG_TEXT_LENGTH) joinPieces(value)
+    }
   })
 
 const rewriteHtmlUrls = ({ $, url }) => {
@@ -297,8 +302,6 @@ module.exports = ({
 
   const $ = cheerio.load(content)
 
-  joinLongTexts($)
-
   if (rewriteUrls) rewriteHtmlUrls({ $, url })
 
   if (rewriteHtml) rewriteMetaTags({ $, url })
@@ -324,5 +327,9 @@ module.exports = ({
   if (scripts) injectScripts({ $, scripts, type: 'text/javascript' })
   if (modules) injectScripts({ $, modules, type: 'module' })
 
-  return rewriteUrls ? rewriteCssUrls({ $, url }) : $
+  if (rewriteUrls) rewriteCssUrls({ $, url })
+
+  joinLongTexts($)
+
+  return $
 }
