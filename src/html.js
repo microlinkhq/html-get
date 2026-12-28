@@ -179,6 +179,8 @@ const CSS_URL_BREAKERS = { '"': /"/g, "'": /'/g, '': /["'()]/g }
 
 const REGEX_CSS_NEWLINE = /[\n\r\f]/
 
+const REGEX_CSS_QUOTE = /["']/
+
 const percentEncode = char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
 
 const keepsCssUrl = value =>
@@ -192,7 +194,7 @@ const replaceCssUrls = (url, stylesheet) =>
   stylesheet.replace(REGEX_CSS_URL, (match, doubleQuoted, singleQuoted, unquoted) => {
     const value = doubleQuoted ?? singleQuoted ?? unquoted
     if (keepsCssUrl(value)) return match
-    const quote = (doubleQuoted !== undefined && '"') || (singleQuoted !== undefined && "'") || ''
+    const quote = match.match(REGEX_CSS_QUOTE)?.[0] ?? ''
     try {
       const absoluteUrl = new URL(value, url)
         .toString()
@@ -205,14 +207,12 @@ const replaceCssUrls = (url, stylesheet) =>
 
 const rewriteCssUrls = ({ $, url }) => {
   forEachElement($, element => {
-    // e.g., <style>body { background-image: url('/image.jpg'); }</style>
     if (element.tagName === 'style') {
       const stylesheet = $(element).html()
       const rewritten = replaceCssUrls(url, stylesheet)
       if (rewritten !== stylesheet) $(element).html(rewritten)
     }
 
-    // e.g., <div style="background-image: url('/image.jpg');"></div>
     const { style } = element.attribs
     if (style) element.attribs.style = replaceCssUrls(url, style)
   })
