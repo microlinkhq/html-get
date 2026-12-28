@@ -22,13 +22,15 @@ const sourceFiles = dir =>
 const requiredPackages = () => {
   const names = new Set()
   for (const file of sourceFiles(path.join(__dirname, '../src'))) {
-    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const source = fs.readFileSync(file, 'utf8')
+    for (const match of source.matchAll(/require\(\s*(['"])([^'"]+)\1\s*\)/g)) {
+      const lineStart = source.lastIndexOf('\n', match.index) + 1
+      const lineEnd = source.indexOf('\n', match.index)
+      const line = source.slice(lineStart, lineEnd === -1 ? source.length : lineEnd)
       if (/^\s*['"]/.test(line)) continue
-      for (const match of line.matchAll(/require\(['"]([^'"]+)['"]\)/g)) {
-        const spec = match[1]
-        if (spec.startsWith('.') || isBuiltin(spec)) continue
-        names.add(packageName(spec))
-      }
+      const spec = match[2]
+      if (spec.startsWith('.') || isBuiltin(spec)) continue
+      names.add(packageName(spec))
     }
   }
   return [...names].sort()
