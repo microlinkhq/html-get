@@ -204,7 +204,7 @@ const browserlessStub = loads => {
   const attempts = []
   const getBrowserless = () => ({
     evaluate: () => async url => {
-      const load = loads[attempts.push(url) - 1] ?? loads[loads.length - 1]
+      const load = loads[attempts.push(url) - 1]
       return load(String(url))
     }
   })
