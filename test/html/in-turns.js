@@ -162,34 +162,35 @@ test('a long attribute that spans pieces keeps its contents', t => {
   t.is(built('img').attr('src'), src)
 })
 
-test('parse pieces drop the tokenizer buffer they already consumed', t => {
+test('parse pieces keep the tokenizer buffer near one piece', t => {
   const htmlPath = require.resolve('../../src/html')
-  const drops = Number(
+  const maxBuffered = Number(
     execFileSync(
       process.execPath,
       [
         '-e',
         `
-        const { Parser } = require('parse5')
-        const parser = new Parser()
-        const proto = Object.getPrototypeOf(parser.tokenizer.preprocessor)
-        const drop = proto.dropParsedChunk
-        let drops = 0
-        proto.dropParsedChunk = function () {
-          if (new Error().stack.includes('parseInPieces')) drops++
-          return drop.call(this)
+        const { Tokenizer } = require('parse5')
+        const write = Tokenizer.prototype.write
+        let maxBuffered = 0
+        Tokenizer.prototype.write = function (chunk, ...args) {
+          if (this.preprocessor.html.length > maxBuffered) {
+            maxBuffered = this.preprocessor.html.length
+          }
+          return write.call(this, chunk, ...args)
         }
         const addHtml = require(${JSON.stringify(htmlPath)})
         const PIECE_LENGTH = ${PIECE_LENGTH}
-        const html = '<!DOCTYPE html><html><body>' + 'x'.repeat(PIECE_LENGTH * 2) + '</body></html>'
+        const src = 'A'.repeat(PIECE_LENGTH * 4)
+        const html = '<!DOCTYPE html><html><body><img src="' + src + '"></body></html>'
         addHtml({ url: 'https://example.com/', headers: { 'content-type': 'text/html' }, html })
-        process.stdout.write(String(drops))
+        process.stdout.write(String(maxBuffered))
         `
       ],
       { encoding: 'utf8' }
     )
   )
-  t.true(drops >= 2)
+  t.true(maxBuffered <= PIECE_LENGTH + 1)
 })
 
 test('inTurns stops when shouldStop returns true', async t => {
