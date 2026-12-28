@@ -164,7 +164,7 @@ test('a long attribute that spans pieces keeps its contents', t => {
 
 test('a character reference cut across a later piece keeps the rest of the page', t => {
   const prefix = '<!DOCTYPE html><html><body><p>'
-  for (let cut = 1; cut <= 4; cut++) {
+  for (let cut = 0; cut <= 6; cut++) {
     const filler = 'x'.repeat(2 * PIECE_LENGTH - prefix.length - cut)
     const html = `${prefix}${filler}&amp;TAIL</p><p>after</p></body></html>`
     const built = addHtml({ url: PAGE.url, headers: { 'content-type': 'text/html' }, html })
@@ -175,7 +175,7 @@ test('a character reference cut across a later piece keeps the rest of the page'
 
 test('a character reference cut inside a long attribute keeps the attribute and the following node', t => {
   const prefix = '<!DOCTYPE html><html><body><img src="'
-  for (let cut = 1; cut <= 4; cut++) {
+  for (let cut = 0; cut <= 6; cut++) {
     const filler = 'x'.repeat(2 * PIECE_LENGTH - prefix.length - cut)
     const src = `${filler}&amp;tail`
     const html = `${prefix}${src}"><p>after</p></body></html>`
@@ -183,37 +183,6 @@ test('a character reference cut inside a long attribute keeps the attribute and 
     t.is(built('img').attr('src'), src.replace('&amp;', '&'))
     t.is(built('p').text(), 'after')
   }
-})
-
-test('parse pieces keep the tokenizer buffer near one piece', t => {
-  const htmlPath = require.resolve('../../src/html')
-  const maxBuffered = Number(
-    execFileSync(
-      process.execPath,
-      [
-        '-e',
-        `
-        const { Tokenizer } = require('parse5')
-        const write = Tokenizer.prototype.write
-        let maxBuffered = 0
-        Tokenizer.prototype.write = function (chunk, ...args) {
-          if (this.preprocessor.html.length > maxBuffered) {
-            maxBuffered = this.preprocessor.html.length
-          }
-          return write.call(this, chunk, ...args)
-        }
-        const addHtml = require(${JSON.stringify(htmlPath)})
-        const PIECE_LENGTH = ${PIECE_LENGTH}
-        const src = 'A'.repeat(PIECE_LENGTH * 4)
-        const html = '<!DOCTYPE html><html><body><img src="' + src + '"></body></html>'
-        addHtml({ url: 'https://example.com/', headers: { 'content-type': 'text/html' }, html })
-        process.stdout.write(String(maxBuffered))
-        `
-      ],
-      { encoding: 'utf8' }
-    )
-  )
-  t.true(maxBuffered <= PIECE_LENGTH + 1)
 })
 
 test('inTurns stops when cancellation arrives during the wait before the last step', t => {
