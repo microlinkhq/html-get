@@ -270,6 +270,13 @@ test('a name that only ends in url is not a css url', t => {
   }
 })
 
+test('a css url inside a function whose name ends in url is rewritten', t => {
+  t.is(
+    rewriteStylesheet('a{b:myurl(x url(/a.png))}'),
+    'a{b:myurl(x url(https://example.com/a.png))}'
+  )
+})
+
 test('an unquoted css url that the browser rejects is kept as written', t => {
   for (const value of ['a b.png', 'a\tb.png', 'a\u0001.png', 'a\u000b.png', 'a\u007f.png']) {
     const css = `a{b:url(${value})}`
@@ -285,6 +292,7 @@ test('only css whitespace can surround a css url', t => {
     'a{b:url(\u00a0");c:url(https://example.com/ok.png);d:"x"}'
   )
   t.is(rewriteStylesheet('url(\u00a0"a.png")'), 'url(\u00a0"a.png")')
+  t.is(rewriteStylesheet("url(\u00a0'a.png')"), "url(\u00a0'a.png')")
 })
 
 test('a page url cannot break out of a rewritten css url', t => {
