@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 3.1.1 (2026-12-28)
+
+
+### Bug Fixes
+
+* **html:** resolve quoted css urls and speed up url rewriting ([#354](https://github.com/microlinkhq/html-get/issues/354)) ([2410ce6](https://github.com/microlinkhq/html-get/commit/2410ce688d5e8b4b4e738246b06887405af09544))
+
 ## 3.1.0 (2026-12-28)
 
 
