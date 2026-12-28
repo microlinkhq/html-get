@@ -561,6 +561,7 @@ module.exports = PCancelable.fn(
       pandoc = DEFAULT_PANDOC,
       prerender = 'auto',
       puppeteerOpts,
+      retryFailedPrerender = true,
       rewriteHtml = false,
       rewriteUrls = false,
       serializeHtml = $ => ({ html: $.html() })
@@ -603,7 +604,8 @@ module.exports = PCancelable.fn(
     let shadowDOM = hasShadowDOM($)
 
     if (
-      reqMode === 'fetch' &&
+      mode === 'fetch' &&
+      (reqMode === 'fetch' || retryFailedPrerender) &&
       !payload.errorHtml &&
       getBrowserless &&
       shadowDOM &&

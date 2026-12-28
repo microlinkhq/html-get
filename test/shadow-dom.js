@@ -200,56 +200,95 @@ test('auto mode keeps fetch result when prerender retry fails', async t => {
   t.true(result.html.includes('Shadow DOM Table'))
 })
 
-test('a prerender that already failed is not tried again for shadow DOM', async t => {
-  const url = await getUrl(t)
+const browserlessStub = loads => {
   const attempts = []
-
-  const failingBrowserless = () => ({
+  const getBrowserless = () => ({
     evaluate: () => async url => {
-      attempts.push(url)
-      throw new Error('empty response')
+      const load = loads[attempts.push(url) - 1] ?? loads[loads.length - 1]
+      return load(String(url))
     }
   })
+  return { attempts, getBrowserless }
+}
+
+const failedLoad = () => {
+  throw new Error('empty response')
+}
+
+const answeredLoad = statusCode => url => ({
+  headers: { 'content-type': 'text/html' },
+  html: '<html><body><my-row>rendered</my-row></body></html>',
+  mode: 'prerender',
+  url,
+  statusCode,
+  redirects: []
+})
+
+const firstLoads = [
+  ['fails', failedLoad],
+  ['answers 4xx', answeredLoad(403)]
+]
+
+for (const [label, firstLoad] of firstLoads) {
+  test(`a prerender that ${label} is tried again for shadow DOM by default`, async t => {
+    const url = await getUrl(t)
+    const { attempts, getBrowserless } = browserlessStub([firstLoad, answeredLoad(200)])
+
+    const result = await getHTML(String(url), {
+      prerender: true,
+      getBrowserless,
+      puppeteerOpts: { adblock: false }
+    })
+
+    t.is(attempts.length, 2)
+    t.is(result.stats.mode, 'prerender')
+    t.true(result.html.includes('rendered'))
+  })
+
+  test(`a prerender that ${label} is not tried again with retryFailedPrerender: false`, async t => {
+    const url = await getUrl(t)
+    const { attempts, getBrowserless } = browserlessStub([firstLoad, answeredLoad(200)])
+
+    const result = await getHTML(String(url), {
+      prerender: true,
+      retryFailedPrerender: false,
+      getBrowserless,
+      puppeteerOpts: { adblock: false }
+    })
+
+    t.is(attempts.length, 1)
+    t.is(result.stats.mode, 'fetch')
+    t.is(result.statusCode, 200)
+    t.true(result.stats.shadowDOM)
+    t.true(result.html.includes('Shadow DOM Table'))
+  })
+}
+
+test('a fetched page is still upgraded with retryFailedPrerender: false', async t => {
+  const url = await getUrl(t)
+  const { attempts, getBrowserless } = browserlessStub([answeredLoad(200)])
+
+  const result = await getHTML(String(url), {
+    getMode: () => 'fetch',
+    retryFailedPrerender: false,
+    getBrowserless,
+    puppeteerOpts: { adblock: false }
+  })
+
+  t.is(attempts.length, 1)
+  t.is(result.stats.mode, 'prerender')
+})
+
+test('a prerendered page that keeps its custom elements is loaded once', async t => {
+  const url = await getUrl(t)
+  const { attempts, getBrowserless } = browserlessStub([answeredLoad(200)])
 
   const result = await getHTML(String(url), {
     prerender: true,
-    getBrowserless: failingBrowserless,
+    getBrowserless,
     puppeteerOpts: { adblock: false }
   })
 
   t.is(attempts.length, 1)
-  t.is(result.stats.mode, 'fetch')
   t.true(result.stats.shadowDOM)
-  t.true(result.html.includes('Shadow DOM Table'))
-})
-
-test('a prerender that fell back to fetch on 4xx is not tried again for shadow DOM', async t => {
-  const url = await getUrl(t)
-  const attempts = []
-
-  const blockedBrowserless = () => ({
-    evaluate: () => async url => {
-      attempts.push(url)
-      return {
-        headers: { 'content-type': 'text/html' },
-        html: '<html><title>ERROR: The request could not be satisfied</title></html>',
-        mode: 'prerender',
-        url: String(url),
-        statusCode: 403,
-        redirects: []
-      }
-    }
-  })
-
-  const result = await getHTML(String(url), {
-    prerender: 'auto',
-    getMode: () => 'prerender',
-    getBrowserless: blockedBrowserless,
-    puppeteerOpts: { adblock: false }
-  })
-
-  t.is(attempts.length, 1)
-  t.is(result.stats.mode, 'fetch')
-  t.is(result.statusCode, 200)
-  t.true(result.html.includes('Shadow DOM Table'))
 })
