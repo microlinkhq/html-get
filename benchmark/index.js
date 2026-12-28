@@ -80,6 +80,21 @@ const createPage = bytes => {
   return `${head}${sections.join('')}</body></html>`
 }
 
+const createStyledTable = bytes => {
+  const rows = []
+  let size = 0
+  for (let index = 0; size < bytes; index++) {
+    const row =
+      `<tr><td style="border: 0.5pt solid; width: ${index}px; padding: 0 5pt" width="${index}">` +
+      `<span style="font-size: 9pt; color: #${index % 1000}">${index}</span></td></tr>`
+    rows.push(row)
+    size += row.length
+  }
+  return `<!DOCTYPE html><html><head></head><body><a href="/article/0">a</a><table>${rows.join(
+    ''
+  )}</table></body></html>`
+}
+
 const escapePdfText = text => text.replace(/[\\()]/g, match => `\\${match}`)
 
 const createPdfPage = pageIndex => {
@@ -201,6 +216,7 @@ const report = (entry, { walls, errors }) => {
 
 const createCases = () => {
   const page = createPage(PAGE_BYTES)
+  const styledTable = createStyledTable(PAGE_BYTES)
   const pdf = createPdf(PDF_PAGES)
   const pageWork = `renders of ${page.length} html chars`
 
@@ -222,6 +238,19 @@ const createCases = () => {
       run: iterations => {
         for (let i = 0; i < iterations; i++) {
           assertRewritten(renderHtml(page, true))
+        }
+      }
+    },
+    {
+      name: 'html rewriteUrls on, a style without a url on every cell',
+      iterations: HTML_ITERATIONS,
+      work: `renders of ${styledTable.length} html chars`,
+      run: iterations => {
+        for (let i = 0; i < iterations; i++) {
+          assert(
+            renderHtml(styledTable, true).includes('href="https://example.com/article/0"'),
+            'relative link not rewritten'
+          )
         }
       }
     },

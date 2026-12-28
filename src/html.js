@@ -5,8 +5,6 @@ const { castArray, forEach } = require('lodash')
 const isLocalAddress = require('is-local-address')
 const { TAGS: URL_TAGS } = require('html-urls')
 const isHTML = require('is-html-content')
-const cssUrl = require('css-url-regex')
-const execall = require('execall')
 const cheerio = require('cheerio')
 const { URL } = require('url')
 const path = require('path')
@@ -125,13 +123,13 @@ const rewriteMetaTags = ({ $ }) => {
   })
 }
 
-const URL_ATTRS_BY_TAG = {}
+const URL_ATTRS_BY_TAG = new Map()
 
 forEach(URL_TAGS, (tagNames, urlAttr) =>
-  tagNames.forEach(tagName => (URL_ATTRS_BY_TAG[tagName] ||= []).push(urlAttr))
+  tagNames.forEach(tagName =>
+    URL_ATTRS_BY_TAG.set(tagName, [...(URL_ATTRS_BY_TAG.get(tagName) ?? []), urlAttr])
+  )
 )
-
-const URL_TAGS_SELECTOR = Object.keys(URL_ATTRS_BY_TAG).join(',')
 
 const EMPTY_IS_DOCUMENT_URL = new Set(['action', 'formaction', 'href'])
 
@@ -144,62 +142,100 @@ const isStringifiedNullish = value =>
 
 const pointsNowhere = (urlAttr, value) => value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr)
 
+const forEachElement = ($, visit) => {
+  const pending = [$.root()[0]]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node.attribs) visit(node)
+    if (!node.children) continue
+    for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i])
+  }
+}
+
 const rewriteHtmlUrls = ({ $, url }) => {
-  $(URL_TAGS_SELECTOR).each(function () {
-    const el = $(this)
-    for (const urlAttr of URL_ATTRS_BY_TAG[this.tagName]) {
-      const attr = el.attr(urlAttr)
+  forEachElement($, element => {
+    const urlAttrs = URL_ATTRS_BY_TAG.get(element.tagName)
+    if (!urlAttrs) return
+    for (const urlAttr of urlAttrs) {
+      const attr = element.attribs[urlAttr]
       if (typeof attr !== 'string' || pointsNowhere(urlAttr, attr)) continue
       try {
         const urlObj = new URL(attr, url)
         if (!urlObj.protocol.startsWith('http')) continue
         if (isLocalAddress(urlObj.hostname)) {
-          el.remove()
+          $(element).remove()
           return
         }
-        if (!isStringifiedNullish(attr)) el.attr(urlAttr, urlObj.toString())
+        if (!isStringifiedNullish(attr)) element.attribs[urlAttr] = urlObj.toString()
       } catch (_) {}
     }
   })
 }
 
-const cssUrlPointsNowhere = value => {
-  const trimmed = value.trim()
-  const quote = trimmed[0]
-  const unquoted =
-    (quote === '"' || quote === "'") && trimmed.length > 1 && trimmed.endsWith(quote)
-      ? trimmed.slice(1, -1)
-      : trimmed
-  return unquoted.trim() === '' || isStringifiedNullish(unquoted)
-}
+const REGEX_CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/
 
-const replaceCssUrls = (url, stylesheet) => {
-  const cssUrls = Array.from(execall(cssUrl(), stylesheet)).reduce((acc, match) => {
-    match.subMatches.forEach(match => acc.add(match))
-    return acc
-  }, new Set())
+const REGEX_CSS_ESCAPE = /\\(?:[0-9a-f]{1,6}(?:\r\n|[ \t\n\r\f])?|[^\n\r\f])[-\w\u0080-\uffff]*/
 
-  cssUrls.forEach(cssUrl => {
-    if (/^(?:https?|data):/.test(cssUrl) || cssUrlPointsNowhere(cssUrl)) return
-    try {
-      const absoluteUrl = new URL(cssUrl, url).toString()
-      stylesheet = stylesheet.replaceAll(`url(${cssUrl})`, `url(${absoluteUrl})`)
-    } catch (_) {}
-  })
+const REGEX_CSS_URL =
+  /(?<![-\w\u0080-\uffff#@])url\((?:[ \t\n\r\f]*"((?:\\.|[^"\\\n\r\f])*)"[ \t\n\r\f]*|[ \t\n\r\f]*'((?:\\.|[^'\\\n\r\f])*)'[ \t\n\r\f]*|(?:[ \t\n\r\f]*([^"'()\\ \t\n\r\f]+))?[ \t\n\r\f]*)\)/
 
-  return stylesheet
-}
+const REGEX_CSS_BAD_URL =
+  /(?<![-\w\u0080-\uffff#@])url\((?![ \t\n\r\f]*["'])(?:\\[\s\S]|[^)\\])*\)?/
+
+const REGEX_CSS_STRING =
+  /"(?:\\(?:\r\n|[0-9a-f]{1,6}(?:\r\n|[\n\r\f])|[\s\S])|[^"\\\n\r\f])*"?|'(?:\\(?:\r\n|[0-9a-f]{1,6}(?:\r\n|[\n\r\f])|[\s\S])|[^'\\\n\r\f])*'?/
+
+const REGEX_CSS_URL_OR_SKIPPED_TEXT = new RegExp(
+  [REGEX_CSS_COMMENT, REGEX_CSS_ESCAPE, REGEX_CSS_URL, REGEX_CSS_BAD_URL, REGEX_CSS_STRING]
+    .map(regex => regex.source)
+    .join('|'),
+  'gi'
+)
+
+const CSS_URL_BREAKERS = { '"': /"/g, "'": /'/g, '': /["'()]/g }
+
+const REGEX_URL_BLANK_OR_ABSOLUTE = /^[^!-\uffff]*(?:$|(?:https?|data):)/i
+
+const REGEX_CSS_QUOTE = /["']/
+
+const REGEX_CONTROL_CHAR = /\p{Cc}/u
+
+const percentEncode = char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+
+const keepsCssUrl = value =>
+  value.includes('\\') || isStringifiedNullish(value) || REGEX_URL_BLANK_OR_ABSOLUTE.test(value)
+
+const replaceCssUrls = (url, stylesheet) =>
+  stylesheet.replace(
+    REGEX_CSS_URL_OR_SKIPPED_TEXT,
+    (match, doubleQuoted, singleQuoted, unquoted) => {
+      const value = doubleQuoted ?? singleQuoted ?? unquoted
+      if (value === undefined || keepsCssUrl(value) || REGEX_CONTROL_CHAR.test(unquoted)) {
+        return match
+      }
+      const quote = match.match(REGEX_CSS_QUOTE)?.[0] ?? ''
+      try {
+        const absoluteUrl = new URL(value, url)
+          .toString()
+          .replace(CSS_URL_BREAKERS[quote], percentEncode)
+        return `${match.slice(0, 'url('.length)}${quote}${absoluteUrl}${quote})`
+      } catch (_) {
+        return match
+      }
+    }
+  )
 
 const rewriteCssUrls = ({ $, url }) => {
-  // Process <style> tags
-  // e.g., <style>body { background-image: url('/image.jpg'); }</style>
-  $('style').each((_, element) => $(element).html(replaceCssUrls(url, $(element).html())))
+  forEachElement($, element => {
+    if (element.tagName === 'style') {
+      const stylesheet = $(element).html()
+      const rewritten = replaceCssUrls(url, stylesheet)
+      if (rewritten !== stylesheet) $(element).html(rewritten)
+    }
 
-  // Process elements with style attributes
-  // e.g., <div style="background-image: url('/image.jpg');"></div>
-  $('[style]').each((_, element) =>
-    $(element).attr('style', replaceCssUrls(url, $(element).attr('style')))
-  )
+    const { style } = element.attribs
+    if (style) element.attribs.style = replaceCssUrls(url, style)
+  })
 
   return $
 }
