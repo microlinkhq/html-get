@@ -1,0 +1,101 @@
+'use strict'
+
+const test = require('ava').default
+const cheerio = require('cheerio')
+
+const { runServer } = require('../helpers')
+const addHtml = require('../../src/html')
+const getHTML = require('../../src')
+
+const PAGE = {
+  url: 'https://example.com/blog/',
+  html: '<html><head><style>p{background:url(a.png)}</style></head><body><a href="post">Post</a><p style="background:url(b.png)">Hi</p></body></html>',
+  headers: { 'content-type': 'text/html; charset=utf-8' },
+  rewriteUrls: true,
+  rewriteHtml: true
+}
+
+const countTurns = () => {
+  let turns = 0
+  let isCounting = true
+  const count = () => {
+    turns++
+    if (isCounting) setImmediate(count)
+  }
+  setImmediate(count)
+  return () => {
+    isCounting = false
+    return turns
+  }
+}
+
+test('a page built in turns is the page built at once', async t => {
+  t.is((await addHtml.inTurns(PAGE)).html(), addHtml(PAGE).html())
+})
+
+test('the event loop turns between the steps of a page', async t => {
+  const STEPS = 4
+  const turns = countTurns()
+  await addHtml.inTurns(PAGE, { sliceMs: 0 })
+  t.true(turns() >= STEPS)
+})
+
+test('the event loop turns while a long page is parsed', async t => {
+  const PIECES = 10
+  const html = `<html><body>${'<p>text</p>'.repeat(PIECES * 6000)}</body></html>`
+  const turns = countTurns()
+  await addHtml.inTurns({ ...PAGE, html }, { sliceMs: 0 })
+  t.true(turns() >= PIECES)
+})
+
+test('a short page is built without waiting for a turn', async t => {
+  const turns = countTurns()
+  await addHtml.inTurns(PAGE, { sliceMs: 60_000 })
+  t.is(turns(), 0)
+})
+
+const PIECE_LENGTH = 64 * 1024
+
+for (const [name, atBoundary] of [
+  ['a tag', '<section class="split">text</section>'],
+  ['an entity', 'a &amp; b &notit; c'],
+  ['an emoji', '😀😀😀'],
+  ['a line break', 'a\r\n\r\nb'],
+  ['a comment', '<!-- a -- b --><p>after</p>'],
+  ['a script', '<script>if (a < b) "</p>"</script><p>after</p>'],
+  ['a table', '<table>misplaced<tr><td>cell</table><p>after</p>']
+]) {
+  test(`${name} cut between two pieces is parsed as whole`, t => {
+    const head =
+      '<!DOCTYPE html><html><head><title>t</title><link rel="canonical" href="https://example.com/"><meta property="og:site_name" content="e"></head><body>'
+    for (let cut = 0; cut <= atBoundary.length; cut++) {
+      const filler = 'x'.repeat(PIECE_LENGTH - head.length - cut)
+      const html = `${head}${filler}${atBoundary}</body></html>`
+      const built = addHtml({ url: PAGE.url, headers: { 'content-type': 'text/html' }, html })
+      t.is(built.html(), cheerio.load(html).html())
+    }
+  })
+}
+
+test('a page that cannot be built rejects', async t => {
+  await t.throwsAsync(addHtml.inTurns({ ...PAGE, headers: null }))
+})
+
+test.serial('a fetched page is built in turns', async t => {
+  const { inTurns } = addHtml
+  t.teardown(() => {
+    addHtml.inTurns = inTurns
+  })
+  let built = 0
+  addHtml.inTurns = opts => {
+    built++
+    return inTurns(opts)
+  }
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end('<title>Fetched</title>')
+  })
+  const { html } = await getHTML(url, { prerender: false })
+  t.true(html.includes('<title>Fetched</title>'))
+  t.is(built, 1)
+})

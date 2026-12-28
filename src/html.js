@@ -1,10 +1,13 @@
 'use strict'
 
 const debug = require('debug-logfmt')('html-get:rewrite')
+const { setImmediate: nextTurn } = require('timers/promises')
 const { castArray, forEach } = require('lodash')
 const isLocalAddress = require('is-local-address')
+const { adapter: treeAdapter } = require('parse5-htmlparser2-tree-adapter')
 const { TAGS: URL_TAGS } = require('html-urls')
 const isHTML = require('is-html-content')
+const { Parser } = require('parse5')
 const cheerio = require('cheerio')
 const { URL } = require('url')
 const path = require('path')
@@ -281,7 +284,21 @@ const injectScripts = ({ $, scripts, type }) =>
 
 const addDocType = html => (html.startsWith('<!') ? html : `<!DOCTYPE html>${html}`)
 
-module.exports = ({
+const PIECE_LENGTH = 64 * 1024
+
+const SLICE_MS = 20
+
+function * parseInPieces (html) {
+  const parser = new Parser({ treeAdapter })
+  for (let start = 0; start < html.length; start += PIECE_LENGTH) {
+    const end = start + PIECE_LENGTH
+    parser.tokenizer.write(html.slice(start, end), end >= html.length)
+    yield
+  }
+  return parser.document
+}
+
+function * buildPage ({
   html,
   url,
   headers = {},
@@ -295,15 +312,16 @@ module.exports = ({
   rewriteHtml,
   scripts,
   modules
-}) => {
+}) {
   const content = addDocType(
     isDocument({ html, headers, mode, converted }) ? html : addBody({ url, headers, html })
   )
 
-  const $ = cheerio.load(content)
+  const $ = cheerio.load(yield * parseInPieces(content))
 
   if (rewriteUrls) rewriteHtmlUrls({ $, url })
 
+  yield
   if (rewriteHtml) rewriteMetaTags({ $, url })
 
   addHead({ $, url, headers, pdfMeta })
@@ -327,9 +345,32 @@ module.exports = ({
   if (scripts) injectScripts({ $, scripts, type: 'text/javascript' })
   if (modules) injectScripts({ $, modules, type: 'module' })
 
+  yield
   if (rewriteUrls) rewriteCssUrls({ $, url })
 
+  yield
   joinLongTexts($)
 
   return $
+}
+
+module.exports = opts => {
+  const steps = buildPage(opts)
+  let step = steps.next()
+  while (!step.done) step = steps.next()
+  return step.value
+}
+
+module.exports.inTurns = async (opts, { sliceMs = SLICE_MS } = {}) => {
+  const steps = buildPage(opts)
+  let sliceStart = performance.now()
+  let step = steps.next()
+  while (!step.done) {
+    if (performance.now() - sliceStart >= sliceMs) {
+      await nextTurn()
+      sliceStart = performance.now()
+    }
+    step = steps.next()
+  }
+  return step.value
 }

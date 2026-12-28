@@ -527,9 +527,9 @@ const getContent = PCancelable.fn(
     const promise = modes[mode](url, fetchOpts)
     onCancel(() => promise.cancel())
 
-    return promise.then(content => {
+    return promise.then(async content => {
       const { pdfMeta, converted, ...rest } = content
-      const $ = addHtml({
+      const $ = await addHtml.inTurns({
         ...rest,
         pdfMeta,
         converted,
