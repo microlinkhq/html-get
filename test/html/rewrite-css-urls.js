@@ -277,6 +277,19 @@ test('a css url inside a function whose name ends in url is rewritten', t => {
   )
 })
 
+test('a backslash before a line break does not hide the next css url', t => {
+  for (const lineBreak of ['\n', '\f']) {
+    const prefix = `a{}\\${lineBreak}`
+    t.is(
+      rewriteStylesheet(`${prefix}url(/a.png)`),
+      `${prefix}url(https://example.com/a.png)`,
+      JSON.stringify(lineBreak)
+    )
+  }
+  const output = rewriteBody("<p style='a:\\&#13;url(/a.png)'>x</p>")
+  t.true(output.includes('url(https://example.com/a.png)'), output)
+})
+
 test('an unquoted css url that the browser rejects is kept as written', t => {
   for (const value of ['a b.png', 'a\tb.png', 'a\u0001.png', 'a\u000b.png', 'a\u007f.png']) {
     const css = `a{b:url(${value})}`

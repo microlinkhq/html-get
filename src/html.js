@@ -174,7 +174,7 @@ const rewriteHtmlUrls = ({ $, url }) => {
 
 const REGEX_CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/
 
-const REGEX_CSS_ESCAPE = /\\(?:[0-9a-f]{1,6}(?:\r\n|[ \t\n\r\f])?|[\s\S])[-\w\u0080-\uffff]*/
+const REGEX_CSS_ESCAPE = /\\(?:[0-9a-f]{1,6}(?:\r\n|[ \t\n\r\f])?|[^\n\r\f])[-\w\u0080-\uffff]*/
 
 const REGEX_CSS_URL =
   /(?<![-\w\u0080-\uffff#@])url\((?:[ \t\n\r\f]*"((?:\\.|[^"\\\n\r\f])*)"[ \t\n\r\f]*|[ \t\n\r\f]*'((?:\\.|[^'\\\n\r\f])*)'[ \t\n\r\f]*|(?:[ \t\n\r\f]*([^"'()\\ \t\n\r\f]+))?[ \t\n\r\f]*)\)/
@@ -214,7 +214,9 @@ const replaceCssUrls = (url, stylesheet) =>
     REGEX_CSS_URL_OR_SKIPPED_TEXT,
     (match, doubleQuoted, singleQuoted, unquoted) => {
       const value = doubleQuoted ?? singleQuoted ?? unquoted
-      if (value === undefined || keepsCssUrl(value) || REGEX_CONTROL_CHAR.test(unquoted)) { return match }
+      if (value === undefined || keepsCssUrl(value) || REGEX_CONTROL_CHAR.test(unquoted)) {
+        return match
+      }
       const quote = match.match(REGEX_CSS_QUOTE)?.[0] ?? ''
       try {
         const absoluteUrl = new URL(value, url)
