@@ -341,3 +341,16 @@ test('an svg style is not parsed again when no css url changes', t => {
     t.true(rewriteBody(body).includes(`<svg><style>${css}</style></svg>`), css)
   }
 })
+
+test('leave a relative css url when rewriteUrls is omitted', t => {
+  const output = html({
+    url: 'https://kikobeats.com',
+    html: '<html><head><style>p{background:url(/b.png)}</style></head><body><p style="background:url(/c.png)"></p></body></html>',
+    headers: { 'content-type': 'text/html; charset=utf-8' }
+  })
+
+  t.true(output.includes('url(/b.png)'))
+  t.true(output.includes('url(/c.png)'))
+  t.false(output.includes('https://kikobeats.com/b.png'))
+  t.false(output.includes('https://kikobeats.com/c.png'))
+})
