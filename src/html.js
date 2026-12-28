@@ -125,13 +125,13 @@ const rewriteMetaTags = ({ $ }) => {
   })
 }
 
-const URL_ATTRS_BY_TAG = {}
+const URL_ATTRS_BY_TAG = new Map()
 
 forEach(URL_TAGS, (tagNames, urlAttr) =>
-  tagNames.forEach(tagName => (URL_ATTRS_BY_TAG[tagName] ||= []).push(urlAttr))
+  tagNames.forEach(tagName =>
+    URL_ATTRS_BY_TAG.set(tagName, [...(URL_ATTRS_BY_TAG.get(tagName) ?? []), urlAttr])
+  )
 )
-
-const URL_TAGS_SELECTOR = Object.keys(URL_ATTRS_BY_TAG).join(',')
 
 const EMPTY_IS_DOCUMENT_URL = new Set(['action', 'formaction', 'href'])
 
@@ -144,20 +144,31 @@ const isStringifiedNullish = value =>
 
 const pointsNowhere = (urlAttr, value) => value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr)
 
+const forEachElement = ($, visit) => {
+  const pending = [$.root()[0]]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node.attribs) visit(node)
+    if (!node.children) continue
+    for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i])
+  }
+}
+
 const rewriteHtmlUrls = ({ $, url }) => {
-  $(URL_TAGS_SELECTOR).each(function () {
-    const el = $(this)
-    for (const urlAttr of URL_ATTRS_BY_TAG[this.tagName]) {
-      const attr = el.attr(urlAttr)
+  forEachElement($, element => {
+    const urlAttrs = URL_ATTRS_BY_TAG.get(element.tagName)
+    if (!urlAttrs) return
+    for (const urlAttr of urlAttrs) {
+      const attr = element.attribs[urlAttr]
       if (typeof attr !== 'string' || pointsNowhere(urlAttr, attr)) continue
       try {
         const urlObj = new URL(attr, url)
         if (!urlObj.protocol.startsWith('http')) continue
         if (isLocalAddress(urlObj.hostname)) {
-          el.remove()
+          $(element).remove()
           return
         }
-        if (!isStringifiedNullish(attr)) el.attr(urlAttr, urlObj.toString())
+        if (!isStringifiedNullish(attr)) element.attribs[urlAttr] = urlObj.toString()
       } catch (_) {}
     }
   })
@@ -190,16 +201,20 @@ const replaceCssUrls = (url, stylesheet) => {
   return stylesheet
 }
 
-const rewriteCssUrls = ({ $, url }) => {
-  // Process <style> tags
-  // e.g., <style>body { background-image: url('/image.jpg'); }</style>
-  $('style').each((_, element) => $(element).html(replaceCssUrls(url, $(element).html())))
+const hasCssUrl = css => typeof css === 'string' && css.includes('url(')
 
-  // Process elements with style attributes
-  // e.g., <div style="background-image: url('/image.jpg');"></div>
-  $('[style]').each((_, element) =>
-    $(element).attr('style', replaceCssUrls(url, $(element).attr('style')))
-  )
+const rewriteCssUrls = ({ $, url }) => {
+  forEachElement($, element => {
+    // e.g., <style>body { background-image: url('/image.jpg'); }</style>
+    if (element.tagName === 'style') {
+      const stylesheet = $(element).html()
+      if (hasCssUrl(stylesheet)) $(element).html(replaceCssUrls(url, stylesheet))
+    }
+
+    // e.g., <div style="background-image: url('/image.jpg');"></div>
+    const { style } = element.attribs
+    if (hasCssUrl(style)) element.attribs.style = replaceCssUrls(url, style)
+  })
 
   return $
 }

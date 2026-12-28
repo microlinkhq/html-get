@@ -122,3 +122,32 @@ test('a stringified undefined or null css url is not rewritten into a page path'
   t.true(style.includes('url(https://example.com/docs/null)'))
   t.is($('div').attr('style'), 'background:url(undefined)')
 })
+
+const rewriteBody = body =>
+  html({
+    rewriteUrls: true,
+    url: 'https://example.com/dir/page',
+    html: `<!DOCTYPE html><html><head></head><body>${body}</body></html>`,
+    headers: { 'content-type': 'text/html; charset=utf-8' }
+  })
+
+test('a style without a css url is kept as written', t => {
+  const body =
+    '<style>a > b { width: calc(1px + 2px) }</style><p style="width: calc(1px);  color: red">x</p>'
+  t.true(rewriteBody(body).includes(body))
+})
+
+test('css urls are rewritten next to styles that have none', t => {
+  const output = rewriteBody(
+    '<p style="color: red">a</p><p style="background: url(../a.png)">b</p><template><p style="background: url(/b.png)">c</p></template><svg><g style="fill: url(c.svg)"></g></svg>'
+  )
+  t.true(output.includes('<p style="color: red">a</p>'))
+  t.true(output.includes('url(https://example.com/a.png)'))
+  t.true(output.includes('url(https://example.com/b.png)'))
+  t.true(output.includes('url(https://example.com/dir/c.svg)'))
+})
+
+test('a css url is found whatever the case of the first one', t => {
+  const output = rewriteBody('<p style="background: URL(/a.png), url(/a.png)">x</p>')
+  t.true(output.includes('URL(/a.png), url(https://example.com/a.png)'))
+})
