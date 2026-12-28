@@ -314,7 +314,13 @@ test('a css url that only javascript reads as blank or absolute is resolved', t 
     'url(https://example.com/dir/%C2%A0http://cdn.test/a.png)'
   )
   t.is(rewriteStylesheet('url("\u00a0")'), 'url("https://example.com/dir/%C2%A0")')
-  for (const css of ['url( http://cdn.test/a.png)', 'url(" \tdata:,a")']) {
+  for (const css of [
+    'url( http://cdn.test/a.png)',
+    'url(" \tdata:,a")',
+    'url("\u000b")',
+    "url('\u0001 ')",
+    'url("\u000bhttp://cdn.test/a.png")'
+  ]) {
     t.is(rewriteStylesheet(css), css)
   }
 })

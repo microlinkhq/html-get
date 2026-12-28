@@ -194,7 +194,7 @@ const REGEX_CSS_URL_OR_SKIPPED_TEXT = new RegExp(
 
 const CSS_URL_BREAKERS = { '"': /"/g, "'": /'/g, '': /["'()]/g }
 
-const REGEX_CSS_BLANK_OR_ABSOLUTE = /^[ \t\n\r\f]*(?:$|(?:https?|data):)/i
+const REGEX_URL_BLANK_OR_ABSOLUTE = /^[^!-\uffff]*(?:$|(?:https?|data):)/i
 
 const REGEX_CSS_QUOTE = /["']/
 
@@ -203,7 +203,7 @@ const REGEX_CONTROL_CHAR = /\p{Cc}/u
 const percentEncode = char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
 
 const keepsCssUrl = value =>
-  value.includes('\\') || isStringifiedNullish(value) || REGEX_CSS_BLANK_OR_ABSOLUTE.test(value)
+  value.includes('\\') || isStringifiedNullish(value) || REGEX_URL_BLANK_OR_ABSOLUTE.test(value)
 
 const replaceCssUrls = (url, stylesheet) =>
   stylesheet.replace(
