@@ -19,19 +19,23 @@ const sourceFiles = dir =>
     return entry.name.endsWith('.js') ? [full] : []
   })
 
+const requiresIn = source => {
+  const names = new Set()
+  for (const match of source.matchAll(/require\(\s*(['"])([^'"]+)\1\s*\)/g)) {
+    const lineStart = source.lastIndexOf('\n', match.index) + 1
+    const line = source.slice(lineStart).split('\n')[0]
+    if (/^\s*['"]/.test(line)) continue
+    const spec = match[2]
+    if (spec.startsWith('.') || isBuiltin(spec)) continue
+    names.add(packageName(spec))
+  }
+  return [...names].sort()
+}
+
 const requiredPackages = () => {
   const names = new Set()
   for (const file of sourceFiles(path.join(__dirname, '../src'))) {
-    const source = fs.readFileSync(file, 'utf8')
-    for (const match of source.matchAll(/require\(\s*(['"])([^'"]+)\1\s*\)/g)) {
-      const lineStart = source.lastIndexOf('\n', match.index) + 1
-      const lineEnd = source.indexOf('\n', match.index)
-      const line = source.slice(lineStart, lineEnd === -1 ? source.length : lineEnd)
-      if (/^\s*['"]/.test(line)) continue
-      const spec = match[2]
-      if (spec.startsWith('.') || isBuiltin(spec)) continue
-      names.add(packageName(spec))
-    }
+    for (const name of requiresIn(fs.readFileSync(file, 'utf8'))) names.add(name)
   }
   return [...names].sort()
 }
@@ -65,4 +69,8 @@ test('every package the source requires is a direct dependency', t => {
     required.filter(name => !dependencies[name]),
     []
   )
+})
+
+test('a require split across lines is still a dependency', t => {
+  t.deepEqual(requiresIn("require(\n  'parse5'\n)"), ['parse5'])
 })
