@@ -116,6 +116,34 @@ test('a page whose length is a multiple of the piece length is parsed as whole',
   t.true(built('body').text().includes('xxx'))
 })
 
+test('a page whose length is a multiple of the piece length is written once per piece', t => {
+  const htmlPath = require.resolve('../../src/html')
+  const writes = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      `
+        const { Tokenizer } = require('parse5')
+        const write = Tokenizer.prototype.write
+        let pieces = 0
+        let empty = 0
+        Tokenizer.prototype.write = function (chunk, ...args) {
+          if (chunk.length === 0) empty++
+          if (chunk.length === ${PIECE_LENGTH}) pieces++
+          return write.call(this, chunk, ...args)
+        }
+        const addHtml = require(${JSON.stringify(htmlPath)})
+        const prefix = '<!DOCTYPE html>'
+        const html = prefix + 'x'.repeat(${PIECE_LENGTH} - prefix.length)
+        addHtml({ url: 'https://example.com/', headers: { 'content-type': 'text/html' }, html })
+        process.stdout.write(pieces + ',' + empty)
+        `
+    ],
+    { encoding: 'utf8' }
+  )
+  t.is(writes, '1,0')
+})
+
 test('a page that cannot be built rejects', async t => {
   await t.throwsAsync(addHtml.inTurns({ ...PAGE, headers: null }))
 })
