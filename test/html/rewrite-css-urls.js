@@ -147,7 +147,55 @@ test('css urls are rewritten next to styles that have none', t => {
   t.true(output.includes('url(https://example.com/dir/c.svg)'))
 })
 
-test('a css url is found whatever the case of the first one', t => {
-  const output = rewriteBody('<p style="background: URL(/a.png), url(/a.png)">x</p>')
-  t.true(output.includes('URL(/a.png), url(https://example.com/a.png)'))
+test('a css url is rewritten whatever its case', t => {
+  const output = rewriteBody('<p style="background: URL(/a.png), url(/b.png)">x</p>')
+  t.true(output.includes('URL(https://example.com/a.png), url(https://example.com/b.png)'), output)
+})
+
+const rewriteStylesheet = (css, url = 'https://example.com/dir/page') =>
+  require('../../src/html')({
+    rewriteUrls: true,
+    url,
+    html: `<!DOCTYPE html><html><head><style>${css}</style></head><body></body></html>`,
+    headers: { 'content-type': 'text/html; charset=utf-8' }
+  })('style').html()
+
+test('a quoted css url is resolved and stays quoted', t => {
+  t.is(rewriteStylesheet('url("a.png")'), 'url("https://example.com/dir/a.png")')
+  t.is(rewriteStylesheet("url('/a.png')"), "url('https://example.com/a.png')")
+  t.is(rewriteStylesheet('url( "//cdn.com/a.png" )'), 'url("https://cdn.com/a.png")')
+  t.is(rewriteStylesheet('url("a (1).png")'), 'url("https://example.com/dir/a%20(1).png")')
+  t.is(rewriteStylesheet('url(\n  a.png\n)'), 'url(https://example.com/dir/a.png)')
+})
+
+test('a css url that needs no rewrite is kept as written', t => {
+  for (const css of [
+    'url("https://cdn.com/a.png")',
+    "url('http://cdn.com/a.png')",
+    'url( "data:image/png;base64,AA" )',
+    'url("data:image/svg+xml,<svg><rect fill=\'url(#a)\'/></svg>")',
+    'url(" https://cdn.com/a.png")',
+    'url("a\\"b.png")',
+    'url(a\\ b.png)',
+    'url("a.png" crossorigin)',
+    'url(a(1).png)',
+    'url(a\n.png)',
+    'url("a.png)'
+  ]) {
+    t.is(rewriteStylesheet(css), css)
+  }
+})
+
+test('a page url cannot break out of a rewritten css url', t => {
+  const page = "https://example.com/it's(1)/page"
+  t.is(rewriteStylesheet('url(a.png)', page), 'url(https://example.com/it%27s%281%29/a.png)')
+  t.is(rewriteStylesheet("url('a.png')", page), "url('https://example.com/it%27s(1)/a.png')")
+  t.is(rewriteStylesheet('url("a.png")', page), 'url("https://example.com/it\'s(1)/a.png")')
+})
+
+test('an svg style is not parsed again when no css url changes', t => {
+  for (const css of ['a{}\r', 'a{b:url(https://cdn.com/a.png)}\r']) {
+    const body = `<svg><style>${css.replace('\r', '&#13;')}</style></svg>`
+    t.true(rewriteBody(body).includes(`<svg><style>${css}</style></svg>`), css)
+  }
 })

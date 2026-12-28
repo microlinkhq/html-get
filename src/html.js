@@ -5,8 +5,6 @@ const { castArray, forEach } = require('lodash')
 const isLocalAddress = require('is-local-address')
 const { TAGS: URL_TAGS } = require('html-urls')
 const isHTML = require('is-html-content')
-const cssUrl = require('css-url-regex')
-const execall = require('execall')
 const cheerio = require('cheerio')
 const { URL } = require('url')
 const path = require('path')
@@ -174,46 +172,47 @@ const rewriteHtmlUrls = ({ $, url }) => {
   })
 }
 
-const cssUrlPointsNowhere = value => {
-  const trimmed = value.trim()
-  const quote = trimmed[0]
-  const unquoted =
-    (quote === '"' || quote === "'") && trimmed.length > 1 && trimmed.endsWith(quote)
-      ? trimmed.slice(1, -1)
-      : trimmed
-  return unquoted.trim() === '' || isStringifiedNullish(unquoted)
-}
+const REGEX_CSS_URL =
+  /url\((?:\s*"((?:\\.|[^"\\\n])*)"\s*|\s*'((?:\\.|[^'\\\n])*)'\s*|([^"'()\\]*))\)/gi
 
-const replaceCssUrls = (url, stylesheet) => {
-  const cssUrls = Array.from(execall(cssUrl(), stylesheet)).reduce((acc, match) => {
-    match.subMatches.forEach(match => acc.add(match))
-    return acc
-  }, new Set())
+const CSS_URL_BREAKERS = { '"': /"/g, "'": /'/g, '': /["'()]/g }
 
-  cssUrls.forEach(cssUrl => {
-    if (/^(?:https?|data):/.test(cssUrl) || cssUrlPointsNowhere(cssUrl)) return
+const percentEncode = char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+
+const keepsCssUrl = value =>
+  value.trim() === '' ||
+  value.includes('\\') ||
+  value.trim().includes('\n') ||
+  isStringifiedNullish(value) ||
+  /^\s*(?:https?|data):/.test(value)
+
+const replaceCssUrls = (url, stylesheet) =>
+  stylesheet.replace(REGEX_CSS_URL, (match, doubleQuoted, singleQuoted, unquoted) => {
+    const value = doubleQuoted ?? singleQuoted ?? unquoted
+    if (keepsCssUrl(value)) return match
+    const quote = (doubleQuoted !== undefined && '"') || (singleQuoted !== undefined && "'") || ''
     try {
-      const absoluteUrl = new URL(cssUrl, url).toString()
-      stylesheet = stylesheet.replaceAll(`url(${cssUrl})`, `url(${absoluteUrl})`)
-    } catch (_) {}
+      const absoluteUrl = new URL(value, url)
+        .toString()
+        .replace(CSS_URL_BREAKERS[quote], percentEncode)
+      return `${match.slice(0, 'url('.length)}${quote}${absoluteUrl}${quote})`
+    } catch (_) {
+      return match
+    }
   })
-
-  return stylesheet
-}
-
-const hasCssUrl = css => typeof css === 'string' && css.includes('url(')
 
 const rewriteCssUrls = ({ $, url }) => {
   forEachElement($, element => {
     // e.g., <style>body { background-image: url('/image.jpg'); }</style>
     if (element.tagName === 'style') {
       const stylesheet = $(element).html()
-      if (hasCssUrl(stylesheet)) $(element).html(replaceCssUrls(url, stylesheet))
+      const rewritten = replaceCssUrls(url, stylesheet)
+      if (rewritten !== stylesheet) $(element).html(rewritten)
     }
 
     // e.g., <div style="background-image: url('/image.jpg');"></div>
     const { style } = element.attribs
-    if (hasCssUrl(style)) element.attribs.style = replaceCssUrls(url, style)
+    if (style) element.attribs.style = replaceCssUrls(url, style)
   })
 
   return $
