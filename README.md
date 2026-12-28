@@ -196,9 +196,9 @@ Enable or disable prerendering as mechanism for getting the HTML markup explicit
 
 The value `auto` means that that internally use a list of websites that don't need to use prerendering by default. This list is used for speedup the process, using `fetch` mode for these websites.
 
-A page got by fetching that has a custom element (a tag whose name has a hyphen, outside SVG and MathML) is loaded with `prerender`, since its content can live in a shadow root. This covers a page requested in `fetch` mode, and one whose `prerender` load failed, or answered 4xx or 5xx, and fell back to the fetch that ran next to it (see [retryFailedPrerender](#retryfailedprerender)). It does not happen when `prerender` is `false` or the fetch answered an HTTP error.
-
 See [getMode parameter](#getMode) for know more.
+
+A page got by fetching that has a custom element (a tag whose name has a hyphen, outside SVG and MathML) is loaded with `prerender`, since its content can live in a shadow root. This covers a page requested in `fetch` mode, and one whose `prerender` load failed, or answered 4xx or 5xx, and fell back to the fetch that ran next to it (see [retryFailedPrerender](#retryfailedprerender)). It does not happen when `prerender` is `false` or the fetch answered an HTTP error.
 
 A prerendered page comes back with the `hidden` attribute on every element the browser does not show (`display: none`, `visibility: hidden` or `opacity: 0`), so a closed cookie banner or modal is skipped by readers that honor `hidden`, such as Readability and defuddle. Only the outermost hidden element is marked. An element hidden with `visibility: hidden` is walked into when a descendant sets `visibility: visible`, and its own text is wrapped in a `<span hidden>`. Shadow DOM content is judged by its rendered shadow tree and marked in the flattened copy that is returned. Content inside a collapsed tab or accordion is marked too. `fetch` mode returns the HTML as served.
 
