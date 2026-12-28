@@ -241,6 +241,8 @@ test('a css url next to a string, a comment or an escaped quote is rewritten', t
     ["a{content:'it\\'s';b:", '}'],
     ["a{b:url(it's.png);c:", '}'],
     ['a{b:url(a"b.png);c:', '}'],
+    ['a{b:url(")" x);c:', '}'],
+    ["a{b:url( ')' x);c:", '}'],
     ["a{b:url(a\\)'.png);c:", '}'],
     ['a{content:"unterminated\n;b:', ';c:"x"}'],
     ["a{content:'unterminated\n;b:", ";c:'x'}"]
