@@ -525,18 +525,25 @@ const getContent = PCancelable.fn(
         }
 
     const promise = modes[mode](url, fetchOpts)
-    onCancel(() => promise.cancel())
+    let stopped = false
+    onCancel(() => {
+      stopped = true
+      promise.cancel()
+    })
 
     return promise.then(async content => {
       const { pdfMeta, converted, ...rest } = content
-      const $ = await addHtml.inTurns({
-        ...rest,
-        pdfMeta,
-        converted,
-        ...(isFetchMode ? puppeteerOpts : undefined),
-        rewriteUrls,
-        rewriteHtml
-      })
+      const $ = await addHtml.inTurns(
+        {
+          ...rest,
+          pdfMeta,
+          converted,
+          ...(isFetchMode ? puppeteerOpts : undefined),
+          rewriteUrls,
+          rewriteHtml
+        },
+        { shouldStop: () => stopped }
+      )
 
       return { ...rest, $ }
     })

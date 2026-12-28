@@ -16,6 +16,13 @@ const PAGE = {
   rewriteHtml: true
 }
 
+const waitUntil = async predicate => {
+  const started = Date.now()
+  while (!predicate() && Date.now() - started < 5000) {
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+}
+
 const countTurns = () => {
   let turns = 0
   let isCounting = true
@@ -148,15 +155,71 @@ test('a page that cannot be built rejects', async t => {
   await t.throwsAsync(addHtml.inTurns({ ...PAGE, headers: null }))
 })
 
+test('a long attribute that spans pieces keeps its contents', t => {
+  const src = `data:image/png;base64,${'A'.repeat(PIECE_LENGTH * 2)}`
+  const html = `<!DOCTYPE html><html><body><img src="${src}"></body></html>`
+  const built = addHtml({ url: PAGE.url, headers: { 'content-type': 'text/html' }, html })
+  t.is(built('img').attr('src'), src)
+})
+
+test('parse pieces drop the tokenizer buffer they already consumed', t => {
+  const htmlPath = require.resolve('../../src/html')
+  const drops = Number(
+    execFileSync(
+      process.execPath,
+      [
+        '-e',
+        `
+        const { Parser } = require('parse5')
+        const parser = new Parser()
+        const proto = Object.getPrototypeOf(parser.tokenizer.preprocessor)
+        const drop = proto.dropParsedChunk
+        let drops = 0
+        proto.dropParsedChunk = function () {
+          if (new Error().stack.includes('parseInPieces')) drops++
+          return drop.call(this)
+        }
+        const addHtml = require(${JSON.stringify(htmlPath)})
+        const PIECE_LENGTH = ${PIECE_LENGTH}
+        const html = '<!DOCTYPE html><html><body>' + 'x'.repeat(PIECE_LENGTH * 2) + '</body></html>'
+        addHtml({ url: 'https://example.com/', headers: { 'content-type': 'text/html' }, html })
+        process.stdout.write(String(drops))
+        `
+      ],
+      { encoding: 'utf8' }
+    )
+  )
+  t.true(drops >= 2)
+})
+
+test('inTurns stops when shouldStop returns true', async t => {
+  let steps = 0
+  const html = `<html><body>${'<p>text</p>'.repeat(20000)}</body></html>`
+  await t.throwsAsync(
+    addHtml.inTurns(
+      { ...PAGE, html },
+      {
+        sliceMs: 0,
+        shouldStop: () => {
+          steps++
+          return steps > 1
+        }
+      }
+    ),
+    { name: 'CancelError' }
+  )
+  t.true(steps > 1)
+})
+
 test.serial('a fetched page is built in turns', async t => {
   const { inTurns } = addHtml
   t.teardown(() => {
     addHtml.inTurns = inTurns
   })
   let built = 0
-  addHtml.inTurns = opts => {
+  addHtml.inTurns = (opts, turnsOpts) => {
     built++
-    return inTurns(opts)
+    return inTurns(opts, turnsOpts)
   }
   const url = await runServer(t, (_, res) => {
     res.setHeader('content-type', 'text/html')
@@ -165,4 +228,33 @@ test.serial('a fetched page is built in turns', async t => {
   const { html } = await getHTML(url, { prerender: false })
   t.true(html.includes('<title>Fetched</title>'))
   t.is(built, 1)
+})
+
+test.serial('canceling getHTML stops the in-turns build', async t => {
+  const { inTurns } = addHtml
+  t.teardown(() => {
+    addHtml.inTurns = inTurns
+  })
+  let buildStarted = false
+  let buildError
+  addHtml.inTurns = async (opts, turnsOpts) => {
+    buildStarted = true
+    try {
+      return await inTurns(opts, turnsOpts)
+    } catch (error) {
+      buildError = error
+      throw error
+    }
+  }
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(`<html><body>${'<p>text</p>'.repeat(200000)}</body></html>`)
+  })
+  const pending = getHTML(url, { prerender: false })
+  await waitUntil(() => buildStarted)
+  t.true(buildStarted)
+  pending.cancel()
+  await t.throwsAsync(pending, { name: 'CancelError' })
+  await waitUntil(() => buildError)
+  t.is(buildError?.name, 'CancelError')
 })

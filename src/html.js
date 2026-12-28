@@ -293,6 +293,7 @@ function * parseInPieces (html) {
   for (let start = 0; start < html.length; start += PIECE_LENGTH) {
     const end = start + PIECE_LENGTH
     parser.tokenizer.write(html.slice(start, end), end >= html.length)
+    parser.tokenizer.preprocessor.dropParsedChunk()
     yield
   }
   return parser.document
@@ -361,11 +362,17 @@ module.exports = opts => {
   return step.value
 }
 
-module.exports.inTurns = async (opts, { sliceMs = SLICE_MS } = {}) => {
+module.exports.inTurns = async (opts, { sliceMs = SLICE_MS, shouldStop } = {}) => {
   const steps = buildPage(opts)
   let sliceStart = performance.now()
   let step = steps.next()
   while (!step.done) {
+    if (shouldStop?.()) {
+      steps.return()
+      const error = new Error('The HTML build was canceled')
+      error.name = 'CancelError'
+      throw error
+    }
     if (performance.now() - sliceStart >= sliceMs) {
       await nextTurn()
       sliceStart = performance.now()
