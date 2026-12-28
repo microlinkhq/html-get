@@ -62,6 +62,39 @@ test('a short page is built without waiting for a turn', async t => {
   t.is(turns(), 0)
 })
 
+test('a slice whose elapsed time equals the slice budget waits for a turn', t => {
+  const htmlPath = require.resolve('../../src/html')
+  const waits = Number(
+    execFileSync(
+      process.execPath,
+      [
+        '-e',
+        `
+        const timers = require('timers/promises')
+        const setImmediate = timers.setImmediate
+        let waits = 0
+        timers.setImmediate = (...args) => {
+          waits++
+          return setImmediate(...args)
+        }
+        let calls = 0
+        performance.now = () => {
+          calls++
+          return calls === 1 ? 0 : 20
+        }
+        const addHtml = require(${JSON.stringify(htmlPath)})
+        const PAGE = ${JSON.stringify(PAGE)}
+        addHtml.inTurns(PAGE, { sliceMs: 20 }).then(() => {
+          process.stdout.write(String(waits))
+        })
+        `
+      ],
+      { encoding: 'utf8' }
+    )
+  )
+  t.true(waits >= 1)
+})
+
 test('a short page built with the default slice does not wait for a turn', t => {
   const htmlPath = require.resolve('../../src/html')
   const turns = Number(
@@ -114,6 +147,19 @@ for (const [name, atBoundary] of [
     }
   })
 }
+
+test('a page that ends inside an open paragraph keeps the trailing text', t => {
+  const html = '<!DOCTYPE html><html><body><p>Hi'
+  const built = addHtml({ url: PAGE.url, headers: { 'content-type': 'text/html' }, html })
+  t.is(built('p').text(), 'Hi')
+})
+
+test('a later piece that ends inside an open paragraph keeps the trailing text', t => {
+  const prefix = '<!DOCTYPE html><html><body><p>'
+  const html = `${prefix}${'x'.repeat(PIECE_LENGTH)}TAIL`
+  const built = addHtml({ url: PAGE.url, headers: { 'content-type': 'text/html' }, html })
+  t.true(built('p').text().endsWith('TAIL'))
+})
 
 test('a page whose length is a multiple of the piece length is parsed as whole', t => {
   const prefix = '<!DOCTYPE html>'

@@ -371,7 +371,6 @@ module.exports.inTurns = async (opts, { sliceMs = SLICE_MS, shouldStop } = {}) =
       sliceStart = performance.now()
     }
     if (shouldStop?.()) {
-      steps.return()
       const error = new Error('The HTML build was canceled')
       error.name = 'CancelError'
       throw error
