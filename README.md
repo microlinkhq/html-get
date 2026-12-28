@@ -196,7 +196,7 @@ Enable or disable prerendering as mechanism for getting the HTML markup explicit
 
 The value `auto` means that that internally use a list of websites that don't need to use prerendering by default. This list is used for speedup the process, using `fetch` mode for these websites.
 
-A page got by fetching that has a custom element (a tag whose name has a hyphen, outside SVG and MathML) is loaded with `prerender`, since its content can live in a shadow root. That does not happen when `prerender` is `false` or the page answered an HTTP error. It includes a page whose `prerender` load failed, or answered 4xx or 5xx, and fell back to the fetch that ran next to it: see [retryFailedPrerender](#retryfailedprerender).
+A page got by fetching that has a custom element (a tag whose name has a hyphen, outside SVG and MathML) is loaded with `prerender`, since its content can live in a shadow root. This covers a page requested in `fetch` mode, and one whose `prerender` load failed, or answered 4xx or 5xx, and fell back to the fetch that ran next to it (see [retryFailedPrerender](#retryfailedprerender)). It does not happen when `prerender` is `false` or the fetch answered an HTTP error.
 
 See [getMode parameter](#getMode) for know more.
 
