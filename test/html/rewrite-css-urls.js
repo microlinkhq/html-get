@@ -139,12 +139,13 @@ test('a style without a css url is kept as written', t => {
 
 test('css urls are rewritten next to styles that have none', t => {
   const output = rewriteBody(
-    '<p style="color: red">a</p><p style="background: url(../a.png)">b</p><template><p style="background: url(/b.png)">c</p></template><svg><g style="fill: url(c.svg)"></g></svg>'
+    '<p style="color: red">a</p><p style="background: url(../a.png)">b</p><template><p style="background: url(/b.png)">c</p></template><svg><style>a{b:url("d.png?a=1&amp;b=2")}</style><g style="fill: url(c.svg)"></g></svg>'
   )
   t.true(output.includes('<p style="color: red">a</p>'))
   t.true(output.includes('url(https://example.com/a.png)'))
   t.true(output.includes('url(https://example.com/b.png)'))
   t.true(output.includes('url(https://example.com/dir/c.svg)'))
+  t.true(output.includes('a{b:url("https://example.com/dir/d.png?a=1&amp;b=2")}'), output)
 })
 
 test('a css url is rewritten whatever its case', t => {
@@ -181,6 +182,8 @@ test('a css url that needs no rewrite is kept as written', t => {
     'url(a(1).png)',
     'url(a\n.png)',
     'url("a.png)',
+    'url(DATA:image/svg+xml,<svg>)',
+    'url("HTTPS://CDN.com/a.png")',
     'url("a.png\n")',
     "url('a.png\n')",
     'url("\\")url(a.png)")',

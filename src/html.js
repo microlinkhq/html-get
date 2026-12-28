@@ -184,7 +184,7 @@ const keepsCssUrl = value =>
   value.includes('\\') ||
   value.trim().includes('\n') ||
   isStringifiedNullish(value) ||
-  /^\s*(?:https?|data):/.test(value)
+  /^\s*(?:https?|data):/i.test(value)
 
 const replaceCssUrls = (url, stylesheet) =>
   stylesheet.replace(REGEX_CSS_URL, (match, doubleQuoted, singleQuoted, unquoted) => {
