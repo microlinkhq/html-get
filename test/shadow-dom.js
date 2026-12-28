@@ -199,3 +199,57 @@ test('auto mode keeps fetch result when prerender retry fails', async t => {
   t.is(result.stats.mode, 'fetch')
   t.true(result.html.includes('Shadow DOM Table'))
 })
+
+test('a prerender that already failed is not tried again for shadow DOM', async t => {
+  const url = await getUrl(t)
+  const attempts = []
+
+  const failingBrowserless = () => ({
+    evaluate: () => async url => {
+      attempts.push(url)
+      throw new Error('empty response')
+    }
+  })
+
+  const result = await getHTML(String(url), {
+    prerender: true,
+    getBrowserless: failingBrowserless,
+    puppeteerOpts: { adblock: false }
+  })
+
+  t.is(attempts.length, 1)
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.stats.shadowDOM)
+  t.true(result.html.includes('Shadow DOM Table'))
+})
+
+test('a prerender that fell back to fetch on 4xx is not tried again for shadow DOM', async t => {
+  const url = await getUrl(t)
+  const attempts = []
+
+  const blockedBrowserless = () => ({
+    evaluate: () => async url => {
+      attempts.push(url)
+      return {
+        headers: { 'content-type': 'text/html' },
+        html: '<html><title>ERROR: The request could not be satisfied</title></html>',
+        mode: 'prerender',
+        url: String(url),
+        statusCode: 403,
+        redirects: []
+      }
+    }
+  })
+
+  const result = await getHTML(String(url), {
+    prerender: 'auto',
+    getMode: () => 'prerender',
+    getBrowserless: blockedBrowserless,
+    puppeteerOpts: { adblock: false }
+  })
+
+  t.is(attempts.length, 1)
+  t.is(result.stats.mode, 'fetch')
+  t.is(result.statusCode, 200)
+  t.true(result.html.includes('Shadow DOM Table'))
+})

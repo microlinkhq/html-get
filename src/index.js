@@ -603,7 +603,7 @@ module.exports = PCancelable.fn(
     let shadowDOM = hasShadowDOM($)
 
     if (
-      mode === 'fetch' &&
+      reqMode === 'fetch' &&
       !payload.errorHtml &&
       getBrowserless &&
       shadowDOM &&
