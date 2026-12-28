@@ -162,6 +162,29 @@ test('a long attribute that spans pieces keeps its contents', t => {
   t.is(built('img').attr('src'), src)
 })
 
+test('a character reference cut across a later piece keeps the rest of the page', t => {
+  const prefix = '<!DOCTYPE html><html><body><p>'
+  for (let cut = 1; cut <= 4; cut++) {
+    const filler = 'x'.repeat(2 * PIECE_LENGTH - prefix.length - cut)
+    const html = `${prefix}${filler}&amp;TAIL</p><p>after</p></body></html>`
+    const built = addHtml({ url: PAGE.url, headers: { 'content-type': 'text/html' }, html })
+    t.true(built('p').eq(0).text().endsWith('&TAIL'))
+    t.is(built('p').eq(1).text(), 'after')
+  }
+})
+
+test('a character reference cut inside a long attribute keeps the attribute and the following node', t => {
+  const prefix = '<!DOCTYPE html><html><body><img src="'
+  for (let cut = 1; cut <= 4; cut++) {
+    const filler = 'x'.repeat(2 * PIECE_LENGTH - prefix.length - cut)
+    const src = `${filler}&amp;tail`
+    const html = `${prefix}${src}"><p>after</p></body></html>`
+    const built = addHtml({ url: PAGE.url, headers: { 'content-type': 'text/html' }, html })
+    t.is(built('img').attr('src'), src.replace('&amp;', '&'))
+    t.is(built('p').text(), 'after')
+  }
+})
+
 test('parse pieces keep the tokenizer buffer near one piece', t => {
   const htmlPath = require.resolve('../../src/html')
   const maxBuffered = Number(
@@ -191,6 +214,35 @@ test('parse pieces keep the tokenizer buffer near one piece', t => {
     )
   )
   t.true(maxBuffered <= PIECE_LENGTH + 1)
+})
+
+test('inTurns stops when cancellation arrives during the wait before the last step', t => {
+  const htmlPath = require.resolve('../../src/html')
+  const result = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      `
+        const timers = require('timers/promises')
+        const setImmediate = timers.setImmediate
+        let waits = 0
+        let stop = false
+        timers.setImmediate = (...args) => {
+          waits++
+          if (waits === 4) stop = true
+          return setImmediate(...args)
+        }
+        const addHtml = require(${JSON.stringify(htmlPath)})
+        const PAGE = ${JSON.stringify(PAGE)}
+        addHtml.inTurns(PAGE, { sliceMs: 0, shouldStop: () => stop }).then(
+          () => process.stdout.write('resolved'),
+          error => process.stdout.write(error.name)
+        )
+        `
+    ],
+    { encoding: 'utf8' }
+  )
+  t.is(result, 'CancelError')
 })
 
 test('inTurns stops when shouldStop returns true', async t => {

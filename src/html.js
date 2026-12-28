@@ -288,12 +288,20 @@ const PIECE_LENGTH = 64 * 1024
 
 const SLICE_MS = 20
 
+const CHARACTER_REFERENCE_STATE = 71
+
+const dropParsedChunkUnlessReferencePending = parser => {
+  if (parser.tokenizer.state !== CHARACTER_REFERENCE_STATE) {
+    parser.tokenizer.preprocessor.dropParsedChunk()
+  }
+}
+
 function * parseInPieces (html) {
   const parser = new Parser({ treeAdapter })
   for (let start = 0; start < html.length; start += PIECE_LENGTH) {
     const end = start + PIECE_LENGTH
     parser.tokenizer.write(html.slice(start, end), end >= html.length)
-    parser.tokenizer.preprocessor.dropParsedChunk()
+    dropParsedChunkUnlessReferencePending(parser)
     yield
   }
   return parser.document
@@ -367,15 +375,15 @@ module.exports.inTurns = async (opts, { sliceMs = SLICE_MS, shouldStop } = {}) =
   let sliceStart = performance.now()
   let step = steps.next()
   while (!step.done) {
+    if (performance.now() - sliceStart >= sliceMs) {
+      await nextTurn()
+      sliceStart = performance.now()
+    }
     if (shouldStop?.()) {
       steps.return()
       const error = new Error('The HTML build was canceled')
       error.name = 'CancelError'
       throw error
-    }
-    if (performance.now() - sliceStart >= sliceMs) {
-      await nextTurn()
-      sliceStart = performance.now()
     }
     step = steps.next()
   }
