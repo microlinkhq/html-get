@@ -225,15 +225,20 @@ test('a css url written inside a string or a comment is kept as written', t => {
 })
 
 test('a css url next to a string, a comment or an escaped quote is rewritten', t => {
-  const rewritten = 'url(https://example.com/a.png)'
-  for (const prefix of [
-    "/* it's */ a{b:",
-    'a{content:"/*";b:',
-    ".w-\\[url\\(\\'x\\'\\)\\]{b:",
-    "a{content:'it\\'s';b:",
-    'a{content:"unterminated\n;b:'
+  for (const [prefix, suffix] of [
+    ["/* it's */ a{b:", '}'],
+    ['a{content:"/*";b:', '}'],
+    [".w-\\[url\\(\\'x\\'\\)\\]{b:", '}'],
+    [".a\\'{b:", ";c:'x'}"],
+    ['.a\\"{b:', ';c:"x"}'],
+    ["a{content:'it\\'s';b:", '}'],
+    ['a{content:"unterminated\n;b:', ';c:"x"}'],
+    ["a{content:'unterminated\n;b:", ";c:'x'}"]
   ]) {
-    t.is(rewriteStylesheet(`${prefix}url(/a.png)}`), `${prefix}${rewritten}}`)
+    t.is(
+      rewriteStylesheet(`${prefix}url(/a.png)${suffix}`),
+      `${prefix}url(https://example.com/a.png)${suffix}`
+    )
   }
 })
 
