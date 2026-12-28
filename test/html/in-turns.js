@@ -92,7 +92,7 @@ test('a slice whose elapsed time equals the slice budget waits for a turn', t =>
       { encoding: 'utf8' }
     )
   )
-  t.true(waits >= 1)
+  t.is(waits, 1)
 })
 
 test('a short page built with the default slice does not wait for a turn', t => {
@@ -325,4 +325,28 @@ test.serial('canceling getHTML stops the in-turns build', async t => {
   await t.throwsAsync(pending, { name: 'CancelError' })
   await waitUntil(() => buildError)
   t.is(buildError?.name, 'CancelError')
+})
+
+test.serial('canceling getHTML cancels the in-flight fetch', async t => {
+  let started = false
+  let closed = false
+  let response
+  const url = await runServer(t, (_, res) => {
+    started = true
+    response = res
+    res.on('close', () => {
+      closed = true
+    })
+  })
+  t.teardown(() => response?.destroy())
+  const pending = getHTML(url, {
+    prerender: false,
+    gotOpts: { timeout: 15_000 }
+  })
+  await waitUntil(() => started)
+  t.true(started)
+  pending.cancel()
+  await t.throwsAsync(pending, { name: 'CancelError' })
+  await waitUntil(() => closed)
+  t.true(closed)
 })

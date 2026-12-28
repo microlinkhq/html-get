@@ -1,10 +1,38 @@
 'use strict'
 
+const { builtinModules } = require('module')
 const fs = require('fs')
 const path = require('path')
 const test = require('ava').default
 
 const { dependencies, devDependencies } = require('../package.json')
+
+const isBuiltin = spec => spec.startsWith('node:') || builtinModules.includes(spec)
+
+const packageName = spec =>
+  spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]
+
+const sourceFiles = dir =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) return sourceFiles(full)
+    return entry.name.endsWith('.js') ? [full] : []
+  })
+
+const requiredPackages = () => {
+  const names = new Set()
+  for (const file of sourceFiles(path.join(__dirname, '../src'))) {
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      if (/^\s*['"]/.test(line)) continue
+      for (const match of line.matchAll(/require\(['"]([^'"]+)['"]\)/g)) {
+        const spec = match[1]
+        if (spec.startsWith('.') || isBuiltin(spec)) continue
+        names.add(packageName(spec))
+      }
+    }
+  }
+  return [...names].sort()
+}
 
 const HELPERS = '@metascraper/helpers'
 
@@ -25,4 +53,14 @@ test(`direct dependencies share one major of ${HELPERS}`, t => {
   for (const name of consumers) {
     t.is(helpersMajorFrom(installedDir(name)), ownMajor, name)
   }
+})
+
+test('every package the source requires is a direct dependency', t => {
+  const required = requiredPackages()
+  t.true(required.includes('parse5'))
+  t.true(required.includes('parse5-htmlparser2-tree-adapter'))
+  t.deepEqual(
+    required.filter(name => !dependencies[name]),
+    []
+  )
 })
