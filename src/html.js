@@ -343,7 +343,7 @@ function * buildPage ({
   }
 
   if (scripts) injectScripts({ $, scripts, type: 'text/javascript' })
-  if (modules) injectScripts({ $, modules, type: 'module' })
+  if (modules) injectScripts({ $, scripts: modules, type: 'module' })
 
   yield
   if (rewriteUrls) rewriteCssUrls({ $, url })

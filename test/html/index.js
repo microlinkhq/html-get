@@ -273,6 +273,31 @@ test('scripts injection', t => {
   t.snapshot(prettyHtml(output))
 })
 
+test('modules injection', t => {
+  const output = html({
+    url: 'https://kikobeats.com',
+    html: `<!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8">
+        <title>Document</title>
+        <meta property="og:site_name" content="kikobeats.com">
+        <link rel="canonical" href="https://kikobeats.com">
+      </head>
+      <body>
+      </body>
+    </html>`,
+    modules: ['https://code.jquery.com/jquery-3.5.1.min.js', 'console.log(1)']
+  })
+
+  t.true(
+    output.includes(
+      '<script src="https://code.jquery.com/jquery-3.5.1.min.js" type="module"></script>'
+    )
+  )
+  t.true(output.includes('<script type="module">console.log(1)</script>'))
+})
+
 test('hide elements', t => {
   const output = html({
     url: 'https://kikobeats.com',

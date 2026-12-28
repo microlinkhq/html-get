@@ -54,6 +54,17 @@ test('a short page is built without waiting for a turn', async t => {
   t.is(turns(), 0)
 })
 
+test('a short page built with the default slice does not wait for a turn', async t => {
+  const now = performance.now
+  performance.now = () => 0
+  t.teardown(() => {
+    performance.now = now
+  })
+  const turns = countTurns()
+  await addHtml.inTurns(PAGE)
+  t.is(turns(), 0)
+})
+
 const PIECE_LENGTH = 64 * 1024
 
 for (const [name, atBoundary] of [
@@ -76,6 +87,14 @@ for (const [name, atBoundary] of [
     }
   })
 }
+
+test('a page whose length is a multiple of the piece length is parsed as whole', t => {
+  const prefix = '<!DOCTYPE html>'
+  const html = `${prefix}${'x'.repeat(PIECE_LENGTH - prefix.length)}`
+  t.is(html.length, PIECE_LENGTH)
+  const built = addHtml({ url: PAGE.url, headers: { 'content-type': 'text/html' }, html })
+  t.true(built('body').text().includes('xxx'))
+})
 
 test('a page that cannot be built rejects', async t => {
   await t.throwsAsync(addHtml.inTurns({ ...PAGE, headers: null }))
