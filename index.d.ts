@@ -82,6 +82,8 @@ declare namespace htmlGet {
     prerender?: boolean | 'auto'
     /** Options passed to Puppeteer */
     puppeteerOpts?: Record<string, any>
+    /** Load a page again for its custom elements when its first prerender failed (default: true) */
+    retryFailedPrerender?: boolean
     /** Rewrite relative URLs to absolute */
     rewriteUrls?: boolean
     /** Rewrite common HTML meta tag mistakes */
