@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 3.1.0 (2026-12-28)
+
+
+### Features
+
+* add retryFailedPrerender to skip the second browser load ([#353](https://github.com/microlinkhq/html-get/issues/353)) ([66272fd](https://github.com/microlinkhq/html-get/commit/66272fd6ab323a4986e8054c6051b30d415d8998))
+
 ### 3.0.1 (2026-12-25)
 
 ## 3.0.0 (2026-12-25)
