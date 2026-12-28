@@ -173,16 +173,18 @@ const rewriteHtmlUrls = ({ $, url }) => {
 }
 
 const REGEX_CSS_URL =
-  /url\((?:\s*"((?:\\.|[^"\\\n])*)"\s*|\s*'((?:\\.|[^'\\\n])*)'\s*|([^"'()\\]*))\)/gi
+  /url\((?:\s*"((?:\\.|[^"\\\n\r\f])*)"\s*|\s*'((?:\\.|[^'\\\n\r\f])*)'\s*|([^"'()\\]*))\)/gi
 
 const CSS_URL_BREAKERS = { '"': /"/g, "'": /'/g, '': /["'()]/g }
+
+const REGEX_CSS_NEWLINE = /[\n\r\f]/
 
 const percentEncode = char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
 
 const keepsCssUrl = value =>
   value.trim() === '' ||
   value.includes('\\') ||
-  value.trim().includes('\n') ||
+  REGEX_CSS_NEWLINE.test(value.trim()) ||
   isStringifiedNullish(value) ||
   /^\s*(?:https?|data):/i.test(value)
 
