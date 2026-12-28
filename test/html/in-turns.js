@@ -1,5 +1,6 @@
 'use strict'
 
+const { execFileSync } = require('child_process')
 const test = require('ava').default
 const cheerio = require('cheerio')
 
@@ -54,15 +55,34 @@ test('a short page is built without waiting for a turn', async t => {
   t.is(turns(), 0)
 })
 
-test('a short page built with the default slice does not wait for a turn', async t => {
-  const now = performance.now
-  performance.now = () => 0
-  t.teardown(() => {
-    performance.now = now
-  })
-  const turns = countTurns()
-  await addHtml.inTurns(PAGE)
-  t.is(turns(), 0)
+test('a short page built with the default slice does not wait for a turn', t => {
+  const htmlPath = require.resolve('../../src/html')
+  const turns = Number(
+    execFileSync(
+      process.execPath,
+      [
+        '-e',
+        `
+        const addHtml = require(${JSON.stringify(htmlPath)})
+        const PAGE = ${JSON.stringify(PAGE)}
+        performance.now = () => 0
+        let turns = 0
+        let isCounting = true
+        const count = () => {
+          turns++
+          if (isCounting) setImmediate(count)
+        }
+        setImmediate(count)
+        addHtml.inTurns(PAGE).then(() => {
+          isCounting = false
+          process.stdout.write(String(turns))
+        })
+        `
+      ],
+      { encoding: 'utf8' }
+    )
+  )
+  t.is(turns, 0)
 })
 
 const PIECE_LENGTH = 64 * 1024
