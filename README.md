@@ -17,6 +17,7 @@
 - Block ads tracker or any non-necessary network subrequest.
 - Handle unreachable or timeout URLs gracefully.
 - Ensure HTML markup is appropriately encoded.
+- Fetch pages over the connection of a real Chrome, so fewer sites take the fetch for a bot.
 
 **html-get** takes advantage of [puppeteer](https://github.com/GoogleChrome/puppeteer) headless technology when is needed, such as client-side apps that needs to be prerender.
 
@@ -153,11 +154,48 @@ Type: `object`
 
 It passes configuration object to [got 16](https://www.npmjs.com/package/got) under `'fetch'` strategy. `timeout` and `retry` also accept a number, for `timeout.request` and `retry.limit`.
 
+Some of its options change how the request is sent, and keep it on got: see [impit](#impit).
+
 ##### headers
 
 Type: `object`
 
 Request headers that will be passed to fetch/prerender process.
+
+A `user-agent` here keeps the fetch on got, unless [impit](#impit) omits it.
+
+##### impit
+
+Type: `object`|`boolean`<br>
+Default: `{}`
+
+An `https:` page is fetched with [impit](https://github.com/apify/impit), which opens the connection the way Chrome does (the TLS handshake and the HTTP/2 settings) and sends the agent and headers of that same Chrome. got still runs the request: it follows the redirects one hop at a time, and applies its hooks, `timeout.request`, retries and the size limits.
+
+`false` fetches every page with got, over the connection of Node.js, as html-get 3 did.
+
+got also sends the request, whatever the value, when a page is not `https:` or when the caller already decides how it is sent:
+
+- `headers` has a `user-agent`, since a site can tell an agent from a connection that is not its own.
+- `gotOpts` has `agent`, `body`, `createConnection`, `form`, `http2`, `https`, `json`, `localAddress`, `method` or `request`.
+- `gotOpts` has `dnsCache`, `dnsLookup` or `dnsLookupIpVersion` and there is no `getProxyUrl`. impit resolves the names itself, so a lookup that refuses private addresses would not run.
+
+The object takes:
+
+- `getProxyUrl`: a function that returns the URL of an HTTP proxy, or a promise of it. Every connection of impit goes through it, so it is the place to check the address of a host. A fetch fails without connecting when the function throws or returns nothing. The last URL keeps its connections open: return the same one each time.
+- `omitHeaders`: names of `headers` that only got and the browser get, because Chrome has its own. A caller that draws a random `user-agent` and its client hints lists them here, and the fetch presents one whole Chrome.
+
+```js
+getHTML('https://example.com', {
+  getBrowserless,
+  headers: { 'user-agent': randomUserAgent(), 'x-token': token },
+  impit: {
+    getProxyUrl: () => 'http://127.0.0.1:8080',
+    omitHeaders: ['user-agent']
+  }
+})
+```
+
+impit is a native module with binaries for Linux, macOS and Windows.
 
 ##### mutool
 

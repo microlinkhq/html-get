@@ -50,6 +50,13 @@ declare namespace htmlGet {
 
   type Mutool = (args: string, options?: ConvertOptions) => any
 
+  interface ImpitOptions {
+    /** The HTTP proxy every connection of impit goes through; a fetch fails without connecting when it throws or returns nothing */
+    getProxyUrl?: () => string | URL | Promise<string | URL>
+    /** Names of `headers` that Chrome's own replace; got and the browser still get them */
+    omitHeaders?: string[]
+  }
+
   /**
    * Options for html-get
    */
@@ -72,8 +79,10 @@ declare namespace htmlGet {
     getTemporalFile?: (input: string, ext?: string) => { path: string }
     /** Options passed to got (the HTTP client) */
     gotOpts?: Record<string, any>
-    /** Request headers */
+    /** Request headers; a `user-agent` keeps the fetch on got unless `impit.omitHeaders` names it */
     headers?: Record<string, string>
+    /** How impit fetches an https page as Chrome, or false to fetch every page with got */
+    impit?: ImpitOptions | false
     /** Mutool function for PDF processing, or false to disable */
     mutool?: Mutool | false
     /** Pandoc function for office documents, or false to disable */
@@ -100,6 +109,7 @@ declare namespace htmlGet {
       | 'getTemporalFile'
       | 'gotOpts'
       | 'headers'
+      | 'impit'
       | 'maxBodySize'
       | 'maxDocumentSize'
       | 'maxPdfPages'

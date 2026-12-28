@@ -59,6 +59,14 @@ getHTML('https://example.com', { maxPdfPages: '20' })
 // @ts-expect-error documentTimeout is a number of milliseconds
 getHTML('https://example.com', { documentTimeout: '60s' })
 
+getHTML('https://example.com', { impit: false })
+getHTML('https://example.com', { impit: { getProxyUrl: async () => 'http://127.0.0.1:8080', omitHeaders: ['user-agent'] } })
+
+// @ts-expect-error impit is turned off with false, true says nothing
+getHTML('https://example.com', { impit: true })
+// @ts-expect-error a proxy function always returns a URL
+getHTML('https://example.com', { impit: { getProxyUrl: () => undefined } })
+
 getHTML(new URL('https://example.com'))
 
 // @ts-expect-error without toEncode, fetch mode drops the response

@@ -19,6 +19,7 @@ const { recordHtmlBody, limitBody } = require('./body')
 const { getOfficeFormat, isOfficeUrl } = require('./office')
 const { extractSafe, isPdf } = require('./pdf')
 const pageRequest = require('./page-request')
+const { withChrome } = require('./chrome-request')
 const { firstImage } = require('./pdf/first-image')
 const autoDomains = require('./auto-domains')
 const addHtml = require('./html')
@@ -77,6 +78,7 @@ const fetch = PCancelable.fn(
     {
       documentTimeout,
       getTemporalFile,
+      impit,
       maxBodySize,
       maxDocumentSize,
       maxPdfPages,
@@ -112,7 +114,7 @@ const fetch = PCancelable.fn(
     })
 
     const req = pageRequest(url, {
-      ...opts,
+      ...withChrome(impit, opts),
       timeout: reqTimeout
     })
 
@@ -268,6 +270,7 @@ const prerender = PCancelable.fn(
       getBrowserless,
       gotOpts,
       headers,
+      impit,
       maxBodySize,
       maxDocumentSize,
       timeout = REQ_TIMEOUT,
@@ -288,6 +291,7 @@ const prerender = PCancelable.fn(
         toEncode,
         ...gotOpts,
         headers,
+        impit,
         maxBodySize,
         maxDocumentSize,
         timeout
@@ -487,6 +491,7 @@ const getContent = PCancelable.fn(
       getTemporalFile,
       gotOpts,
       headers,
+      impit,
       maxBodySize,
       maxDocumentSize,
       maxPdfPages,
@@ -510,6 +515,7 @@ const getContent = PCancelable.fn(
           getTemporalFile,
           ...gotOpts,
           documentTimeout,
+          impit,
           maxBodySize,
           maxDocumentSize,
           maxPdfPages
@@ -519,6 +525,7 @@ const getContent = PCancelable.fn(
           toEncode,
           getBrowserless,
           gotOpts,
+          impit,
           maxBodySize,
           maxDocumentSize,
           ...puppeteerOpts
@@ -554,6 +561,7 @@ module.exports = PCancelable.fn(
       getTemporalFile = defaultGetTemporalFile,
       gotOpts,
       headers,
+      impit,
       maxBodySize,
       maxDocumentSize,
       maxPdfPages,
@@ -586,6 +594,7 @@ module.exports = PCancelable.fn(
       getTemporalFile,
       gotOpts,
       headers,
+      impit,
       maxBodySize,
       maxDocumentSize,
       maxPdfPages,
@@ -617,6 +626,7 @@ module.exports = PCancelable.fn(
         getTemporalFile,
         gotOpts,
         headers,
+        impit,
         maxBodySize,
         maxDocumentSize,
         mutool,
