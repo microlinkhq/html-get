@@ -180,7 +180,11 @@ test('a css url that needs no rewrite is kept as written', t => {
     'url("a.png" crossorigin)',
     'url(a(1).png)',
     'url(a\n.png)',
-    'url("a.png)'
+    'url("a.png)',
+    'url("a.png\n")',
+    "url('a.png\n')",
+    'url("\\")url(a.png)")',
+    "url('\\')url(a.png)')"
   ]) {
     t.is(rewriteStylesheet(css), css)
   }
@@ -191,6 +195,7 @@ test('a page url cannot break out of a rewritten css url', t => {
   t.is(rewriteStylesheet('url(a.png)', page), 'url(https://example.com/it%27s%281%29/a.png)')
   t.is(rewriteStylesheet("url('a.png')", page), "url('https://example.com/it%27s(1)/a.png')")
   t.is(rewriteStylesheet('url("a.png")', page), 'url("https://example.com/it\'s(1)/a.png")')
+  t.is(rewriteStylesheet('url("a.png")', 'https://a"b.com/'), 'url("https://a%22b.com/a.png")')
 })
 
 test('an svg style is not parsed again when no css url changes', t => {
