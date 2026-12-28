@@ -263,6 +263,30 @@ test('a carriage return after an escape keeps a css string open', t => {
   }
 })
 
+test('a name that only ends in url is not a css url', t => {
+  for (const name of ['my', '-', '_', '1', '\u00e9', '\u00a0', '@', '#', '\\"', "\\'", '\\20 ']) {
+    const css = `a{b:${name}url(*/)}`
+    t.is(rewriteStylesheet(css), css, name)
+  }
+})
+
+test('an unquoted css url that the browser rejects is kept as written', t => {
+  for (const value of ['a b.png', 'a\tb.png', 'a\u0001.png', 'a\u000b.png', 'a\u007f.png']) {
+    const css = `a{b:url(${value})}`
+    t.is(rewriteStylesheet(css), css, JSON.stringify(value))
+  }
+})
+
+test('only css whitespace can surround a css url', t => {
+  t.is(rewriteStylesheet('url(\t a.png \t)'), 'url(https://example.com/dir/a.png)')
+  t.is(rewriteStylesheet('url(\ta.png\t)'), 'url(https://example.com/dir/a.png)')
+  t.is(
+    rewriteStylesheet('a{b:url(\u00a0");c:url(/ok.png);d:"x"}'),
+    'a{b:url(\u00a0");c:url(https://example.com/ok.png);d:"x"}'
+  )
+  t.is(rewriteStylesheet('url(\u00a0"a.png")'), 'url(\u00a0"a.png")')
+})
+
 test('a page url cannot break out of a rewritten css url', t => {
   const page = "https://example.com/it's(1)/page"
   t.is(rewriteStylesheet('url(a.png)', page), 'url(https://example.com/it%27s%281%29/a.png)')

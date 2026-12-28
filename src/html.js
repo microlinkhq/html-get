@@ -174,12 +174,13 @@ const rewriteHtmlUrls = ({ $, url }) => {
 
 const REGEX_CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/
 
-const REGEX_CSS_ESCAPE = /\\[\s\S]/
+const REGEX_CSS_ESCAPE = /\\(?:[0-9a-f]{1,6}(?:\r\n|[ \t\n\r\f])?|[\s\S])[-\w\u0080-\uffff]*/
 
 const REGEX_CSS_URL =
-  /url\((?:\s*"((?:\\.|[^"\\\n\r\f])*)"\s*|\s*'((?:\\.|[^'\\\n\r\f])*)'\s*|([^"'()\\]*))\)/
+  /(?<![-\w\u0080-\uffff#@])url\((?:[ \t\n\r\f]*"((?:\\.|[^"\\\n\r\f])*)"[ \t\n\r\f]*|[ \t\n\r\f]*'((?:\\.|[^'\\\n\r\f])*)'[ \t\n\r\f]*|(?:[ \t\n\r\f]*([^"'()\\ \t\n\r\f]+))?[ \t\n\r\f]*)\)/
 
-const REGEX_CSS_BAD_URL = /url\((?!\s*["'])(?:\\[\s\S]|[^)\\])*\)?/
+const REGEX_CSS_BAD_URL =
+  /(?<![-\w\u0080-\uffff#@])url\((?![ \t\n\r\f]*["'])(?:\\[\s\S]|[^)\\])*\)?/
 
 const REGEX_CSS_STRING =
   /"(?:\\(?:\r\n|[0-9a-f]{1,6}(?:\r\n|[\n\r\f])|[\s\S])|[^"\\\n\r\f])*"?|'(?:\\(?:\r\n|[0-9a-f]{1,6}(?:\r\n|[\n\r\f])|[\s\S])|[^'\\\n\r\f])*'?/
@@ -197,6 +198,8 @@ const REGEX_CSS_NEWLINE = /[\n\r\f]/
 
 const REGEX_CSS_QUOTE = /["']/
 
+const REGEX_CONTROL_CHAR = /\p{Cc}/u
+
 const percentEncode = char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
 
 const keepsCssUrl = value =>
@@ -211,7 +214,7 @@ const replaceCssUrls = (url, stylesheet) =>
     REGEX_CSS_URL_OR_SKIPPED_TEXT,
     (match, doubleQuoted, singleQuoted, unquoted) => {
       const value = doubleQuoted ?? singleQuoted ?? unquoted
-      if (value === undefined || keepsCssUrl(value)) return match
+      if (value === undefined || keepsCssUrl(value) || REGEX_CONTROL_CHAR.test(unquoted)) { return match }
       const quote = match.match(REGEX_CSS_QUOTE)?.[0] ?? ''
       try {
         const absoluteUrl = new URL(value, url)
