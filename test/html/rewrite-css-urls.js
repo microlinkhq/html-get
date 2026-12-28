@@ -216,6 +216,13 @@ test('a css url written inside a string or a comment is kept as written', t => {
     'p::after{content:"a \\" url(/a.png)"}',
     'p::after{content:"a \\\n url(/a.png)"}',
     "p::after{content:'a \\\n url(/a.png)'}",
+    'p::after{content:"\\A\n url(/a.png)"}',
+    "p::after{content:'\\00000a\f url(/a.png)'}",
+    'p::after{content:"url(/a.png)',
+    "p::after{content:'url(/a.png)",
+    'p::after{content:"url(/a.png)\n}',
+    "p::after{content:'url(/a.png)\n}",
+    'a{b:url(x url(/a.png)}',
     '/* url(/a.png) */',
     "/* it's */p{content:'url(/a.png)'}",
     'p{} /* url(/a.png)'
@@ -232,6 +239,9 @@ test('a css url next to a string, a comment or an escaped quote is rewritten', t
     [".a\\'{b:", ";c:'x'}"],
     ['.a\\"{b:', ';c:"x"}'],
     ["a{content:'it\\'s';b:", '}'],
+    ["a{b:url(it's.png);c:", '}'],
+    ['a{b:url(a"b.png);c:', '}'],
+    ["a{b:url(a\\)'.png);c:", '}'],
     ['a{content:"unterminated\n;b:', ';c:"x"}'],
     ["a{content:'unterminated\n;b:", ";c:'x'}"]
   ]) {
@@ -239,6 +249,15 @@ test('a css url next to a string, a comment or an escaped quote is rewritten', t
       rewriteStylesheet(`${prefix}url(/a.png)${suffix}`),
       `${prefix}url(https://example.com/a.png)${suffix}`
     )
+  }
+})
+
+test('a carriage return after an escape keeps a css string open', t => {
+  for (const escape of ['\\&#13;', '\\A&#13;', '\\A&#13;&#10;', '\\&#13;&#10;']) {
+    for (const quote of ['"', '&#39;']) {
+      const output = rewriteBody(`<p style='a:${quote}${escape} url(/a.png)${quote}'>x</p>`)
+      t.false(output.includes('example.com/a.png'), output)
+    }
   }
 })
 

@@ -179,10 +179,13 @@ const REGEX_CSS_ESCAPE = /\\[\s\S]/
 const REGEX_CSS_URL =
   /url\((?:\s*"((?:\\.|[^"\\\n\r\f])*)"\s*|\s*'((?:\\.|[^'\\\n\r\f])*)'\s*|([^"'()\\]*))\)/
 
-const REGEX_CSS_STRING = /"(?:\\[\s\S]|[^"\\\n\r\f])*"|'(?:\\[\s\S]|[^'\\\n\r\f])*'/
+const REGEX_CSS_BAD_URL = /url\((?!\s*["'])(?:\\[\s\S]|[^)\\])*\)?/
+
+const REGEX_CSS_STRING =
+  /"(?:\\(?:\r\n|[0-9a-f]{1,6}(?:\r\n|[\n\r\f])|[\s\S])|[^"\\\n\r\f])*"?|'(?:\\(?:\r\n|[0-9a-f]{1,6}(?:\r\n|[\n\r\f])|[\s\S])|[^'\\\n\r\f])*'?/
 
 const REGEX_CSS_URL_OR_SKIPPED_TEXT = new RegExp(
-  [REGEX_CSS_COMMENT, REGEX_CSS_ESCAPE, REGEX_CSS_URL, REGEX_CSS_STRING]
+  [REGEX_CSS_COMMENT, REGEX_CSS_ESCAPE, REGEX_CSS_URL, REGEX_CSS_BAD_URL, REGEX_CSS_STRING]
     .map(regex => regex.source)
     .join('|'),
   'gi'
