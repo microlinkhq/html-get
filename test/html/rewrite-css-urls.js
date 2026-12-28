@@ -209,6 +209,34 @@ test('a css url broken by a carriage return is kept as written', t => {
   }
 })
 
+test('a css url written inside a string or a comment is kept as written', t => {
+  for (const css of [
+    'p::after{content:"URL(/a.png)"}',
+    "p::after{content:'url(/a.png)'}",
+    'p::after{content:"a \\" url(/a.png)"}',
+    'p::after{content:"a \\\n url(/a.png)"}',
+    "p::after{content:'a \\\n url(/a.png)'}",
+    '/* url(/a.png) */',
+    "/* it's */p{content:'url(/a.png)'}",
+    'p{} /* url(/a.png)'
+  ]) {
+    t.is(rewriteStylesheet(css), css)
+  }
+})
+
+test('a css url next to a string, a comment or an escaped quote is rewritten', t => {
+  const rewritten = 'url(https://example.com/a.png)'
+  for (const prefix of [
+    "/* it's */ a{b:",
+    'a{content:"/*";b:',
+    ".w-\\[url\\(\\'x\\'\\)\\]{b:",
+    "a{content:'it\\'s';b:",
+    'a{content:"unterminated\n;b:'
+  ]) {
+    t.is(rewriteStylesheet(`${prefix}url(/a.png)}`), `${prefix}${rewritten}}`)
+  }
+})
+
 test('a page url cannot break out of a rewritten css url', t => {
   const page = "https://example.com/it's(1)/page"
   t.is(rewriteStylesheet('url(a.png)', page), 'url(https://example.com/it%27s%281%29/a.png)')

@@ -172,8 +172,8 @@ const rewriteHtmlUrls = ({ $, url }) => {
   })
 }
 
-const REGEX_CSS_URL =
-  /url\((?:\s*"((?:\\.|[^"\\\n\r\f])*)"\s*|\s*'((?:\\.|[^'\\\n\r\f])*)'\s*|([^"'()\\]*))\)/gi
+const REGEX_CSS_URL_OR_SKIPPED_TEXT =
+  /\/\*[\s\S]*?(?:\*\/|$)|\\[\s\S]|url\((?:\s*"((?:\\.|[^"\\\n\r\f])*)"\s*|\s*'((?:\\.|[^'\\\n\r\f])*)'\s*|([^"'()\\]*))\)|"(?:\\[\s\S]|[^"\\\n\r\f])*"|'(?:\\[\s\S]|[^'\\\n\r\f])*'/gi
 
 const CSS_URL_BREAKERS = { '"': /"/g, "'": /'/g, '': /["'()]/g }
 
@@ -191,19 +191,22 @@ const keepsCssUrl = value =>
   /^\s*(?:https?|data):/i.test(value)
 
 const replaceCssUrls = (url, stylesheet) =>
-  stylesheet.replace(REGEX_CSS_URL, (match, doubleQuoted, singleQuoted, unquoted) => {
-    const value = doubleQuoted ?? singleQuoted ?? unquoted
-    if (keepsCssUrl(value)) return match
-    const quote = match.match(REGEX_CSS_QUOTE)?.[0] ?? ''
-    try {
-      const absoluteUrl = new URL(value, url)
-        .toString()
-        .replace(CSS_URL_BREAKERS[quote], percentEncode)
-      return `${match.slice(0, 'url('.length)}${quote}${absoluteUrl}${quote})`
-    } catch (_) {
-      return match
+  stylesheet.replace(
+    REGEX_CSS_URL_OR_SKIPPED_TEXT,
+    (match, doubleQuoted, singleQuoted, unquoted) => {
+      const value = doubleQuoted ?? singleQuoted ?? unquoted
+      if (value === undefined || keepsCssUrl(value)) return match
+      const quote = match.match(REGEX_CSS_QUOTE)?.[0] ?? ''
+      try {
+        const absoluteUrl = new URL(value, url)
+          .toString()
+          .replace(CSS_URL_BREAKERS[quote], percentEncode)
+        return `${match.slice(0, 'url('.length)}${quote}${absoluteUrl}${quote})`
+      } catch (_) {
+        return match
+      }
     }
-  })
+  )
 
 const rewriteCssUrls = ({ $, url }) => {
   forEachElement($, element => {
