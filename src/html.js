@@ -142,15 +142,36 @@ const isStringifiedNullish = value =>
 
 const pointsNowhere = (urlAttr, value) => value.trim() === '' && !EMPTY_IS_DOCUMENT_URL.has(urlAttr)
 
-const forEachElement = ($, visit) => {
+const forEachNode = ($, visit) => {
   const pending = [$.root()[0]]
   while (pending.length > 0) {
     const node = pending.pop()
-    if (node.attribs) visit(node)
+    visit(node)
     if (!node.children) continue
     for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i])
   }
 }
+
+const forEachElement = ($, visit) =>
+  forEachNode($, node => {
+    if (node.attribs) visit(node)
+  })
+
+const LONG_TEXT_LENGTH = 1024
+
+// parse5 builds text, comment, and attribute strings one character at a time,
+// and V8 keeps every piece until something reads the whole string: over ten
+// times the size of the text.
+const joinPieces = text => Number(text)
+
+const joinLongTexts = $ =>
+  forEachNode($, ({ data, attribs }) => {
+    if (data?.length >= LONG_TEXT_LENGTH) joinPieces(data)
+    for (const attr in attribs) {
+      const value = attribs[attr]
+      if (value.length >= LONG_TEXT_LENGTH) joinPieces(value)
+    }
+  })
 
 const rewriteHtmlUrls = ({ $, url }) => {
   forEachElement($, element => {
@@ -306,5 +327,9 @@ module.exports = ({
   if (scripts) injectScripts({ $, scripts, type: 'text/javascript' })
   if (modules) injectScripts({ $, modules, type: 'module' })
 
-  return rewriteUrls ? rewriteCssUrls({ $, url }) : $
+  if (rewriteUrls) rewriteCssUrls({ $, url })
+
+  joinLongTexts($)
+
+  return $
 }
