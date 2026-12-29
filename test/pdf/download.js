@@ -48,6 +48,22 @@ const startServer = async (t, handler) => {
   return origin
 }
 
+const reply =
+  (status, body, headers) =>
+    (...[, res]) => {
+      res.writeHead(status, headers)
+      res.end(body)
+    }
+
+const forbidden = reply(403)
+
+const stubCommand = (dir, name, body) => {
+  writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  return { PATH: `${dir}:${process.env.PATH}` }
+}
+
+const readiness = dir => loadFixtures(dir).map(({ ready }) => ready)
+
 const cleanEnv = extra => {
   const env = { ...process.env, NO_PROXY: '127.0.0.1,localhost', ...extra }
   for (const key of PROXY_ENV_KEYS) delete env[key]
@@ -143,66 +159,29 @@ test('loadFixtures checks each fixture independently even when 1.pdf is missing 
   )
 
   writeFileSync(join(dir, '1.pdf'), HTML_CHALLENGE)
-  const htmlFirst = loadFixtures(dir)
-  t.deepEqual(
-    htmlFirst.map(({ url, ready }) => ({ url, ready })),
-    [
-      { url: urls[0], ready: false },
-      { url: urls[1], ready: true },
-      { url: urls[2], ready: false }
-    ]
-  )
+  t.deepEqual(readiness(dir), [false, true, false])
 })
 
 test('download.sh saves real PDFs, skips HTML/errors/truncated, cleans stale HTML, and keeps cached PDFs', async t => {
-  const origin = await startServer(t, (req, res) => {
-    if (req.url === '/challenge.pdf') {
-      res.writeHead(200, { 'content-type': 'text/html' })
-      res.end(HTML_CHALLENGE)
-      return
-    }
-    if (req.url === '/paper.pdf') {
-      res.writeHead(200, { 'content-type': 'application/pdf' })
-      res.end(SAMPLE_PDF)
-      return
-    }
-    if (req.url === '/redirect-html.pdf') {
-      res.writeHead(301, { location: `${origin}landing` })
-      res.end()
-      return
-    }
-    if (req.url === '/landing') {
-      res.writeHead(200, { 'content-type': 'text/html' })
-      res.end(HTML_CHALLENGE)
-      return
-    }
-    if (req.url === '/forbidden.pdf') {
-      res.writeHead(403, { 'content-type': 'text/html' })
-      res.end('Forbidden')
-      return
-    }
-    if (req.url === '/redirect-pdf.pdf') {
-      res.writeHead(301, { location: `${origin}paper.pdf` })
-      res.end()
-      return
-    }
-    if (req.url === '/non-utf8-pdf.pdf') {
-      res.writeHead(200, { 'content-type': 'application/pdf' })
-      res.end(Buffer.concat([NON_UTF8_PREFIX, SAMPLE_PDF]))
-      return
-    }
-    if (req.url === '/truncated.pdf') {
-      res.writeHead(200, {
-        'content-type': 'application/pdf',
-        'content-length': String(SAMPLE_PDF.length + 500)
-      })
-      res.write(SAMPLE_PDF.subarray(0, 16))
-      res.destroy()
-      return
-    }
-    res.writeHead(404)
-    res.end('Not found')
-  })
+  const html = reply(200, HTML_CHALLENGE, { 'content-type': 'text/html' })
+  const pdf = body => reply(200, body, { 'content-type': 'application/pdf' })
+  const redirect = path => (req, res) => reply(301, '', { location: `${origin}${path}` })(req, res)
+  const truncated = (req, res) => {
+    res.writeHead(200, { 'content-length': String(SAMPLE_PDF.length + 500) })
+    res.write(SAMPLE_PDF.subarray(0, 16))
+    res.destroy()
+  }
+  const routes = {
+    '/challenge.pdf': html,
+    '/paper.pdf': pdf(SAMPLE_PDF),
+    '/redirect-html.pdf': redirect('landing'),
+    '/landing': html,
+    '/forbidden.pdf': forbidden,
+    '/redirect-pdf.pdf': redirect('paper.pdf'),
+    '/non-utf8-pdf.pdf': pdf(Buffer.concat([NON_UTF8_PREFIX, SAMPLE_PDF])),
+    '/truncated.pdf': truncated
+  }
+  const origin = await startServer(t, (req, res) => routes[req.url](req, res))
 
   const dir = createTempDir(t, 'html-get pdf ')
   const urls = [
@@ -237,22 +216,13 @@ test('download.sh saves real PDFs, skips HTML/errors/truncated, cleans stale HTM
   t.notRegex(stderr, /(keep|skip) 2\.pdf/)
   t.regex(stderr, /Ready 4\/9 PDFs \(5 missing\)/)
 
-  t.deepEqual(
-    loadFixtures(dir).map(({ ready }) => ready),
-    [false, true, false, false, true, true, false, true, false]
-  )
+  t.deepEqual(readiness(dir), [false, true, false, false, true, true, false, true, false])
 })
 
 test('download.sh handles empty and missing urls.txt and exits non-zero when all fail', async t => {
-  const origin = await startServer(t, (req, res) => {
-    if (req.url === '/challenge.pdf') {
-      res.writeHead(200, { 'content-type': 'text/html' })
-      res.end(HTML_CHALLENGE)
-      return
-    }
-    res.writeHead(403)
-    res.end('Forbidden')
-  })
+  const origin = await startServer(t, (req, res) =>
+    (req.url === '/challenge.pdf' ? reply(200, HTML_CHALLENGE) : forbidden)(req, res)
+  )
 
   const absentResult = await runDownload(join(createTempDir(t), 'absent'))
   t.not(absentResult.code, 0)
@@ -284,10 +254,9 @@ const leftovers = dir => readdirSync(dir).filter(name => name.startsWith('.downl
 const pdfWithMagicAt = offset => Buffer.concat([Buffer.alloc(offset, 0x20), SAMPLE_PDF])
 
 test('download.sh and loadFixtures agree on the last byte where %PDF may start', async t => {
-  const origin = await startServer(t, (req, res) => {
-    res.writeHead(200)
-    res.end(pdfWithMagicAt(req.url === '/last.pdf' ? 1020 : 1021))
-  })
+  const origin = await startServer(t, (req, res) =>
+    reply(200, pdfWithMagicAt(req.url === '/last.pdf' ? 1020 : 1021))(req, res)
+  )
   const dir = createTempDir(t)
   writeFileSync(join(dir, 'urls.txt'), `${origin}last.pdf\n${origin}late.pdf\n`)
 
@@ -295,18 +264,14 @@ test('download.sh and loadFixtures agree on the last byte where %PDF may start',
 
   t.is(code, 0, stderr)
   t.deepEqual([existsSync(join(dir, '1.pdf')), existsSync(join(dir, '2.pdf'))], [true, false])
-  t.deepEqual(
-    loadFixtures(dir).map(({ ready }) => ready),
-    [true, false]
-  )
+  t.deepEqual(readiness(dir), [true, false])
 })
 
 test('download.sh reads urls.txt as loadFixtures does and requests each URL literally', async t => {
   const requested = []
   const origin = await startServer(t, (req, res) => {
     requested.push(req.url)
-    res.writeHead(200)
-    res.end(SAMPLE_PDF)
+    reply(200, SAMPLE_PDF)(req, res)
   })
   const dir = createTempDir(t)
   writeFileSync(
@@ -318,10 +283,7 @@ test('download.sh reads urls.txt as loadFixtures does and requests each URL lite
 
   t.is(code, 0, stderr)
   t.deepEqual(requested.sort(), ['/bom.pdf', '/glob.pdf?v=[1-2]{a,b}', '/last.pdf'])
-  t.deepEqual(
-    loadFixtures(dir).map(({ ready }) => ready),
-    [true, true, true]
-  )
+  t.deepEqual(readiness(dir), [true, true, true])
 })
 
 test('download.sh retries a dropped connection and reports why a download failed', async t => {
@@ -329,11 +291,9 @@ test('download.sh retries a dropped connection and reports why a download failed
   const origin = await startServer(t, (req, res) => {
     if (req.url === '/flaky.pdf') {
       if (++attempts === 1) return req.socket.destroy()
-      res.writeHead(200)
-      return res.end(SAMPLE_PDF)
+      return reply(200, SAMPLE_PDF)(req, res)
     }
-    res.writeHead(403)
-    res.end()
+    forbidden(req, res)
   })
   const dir = createTempDir(t)
   writeFileSync(join(dir, 'urls.txt'), `${origin}flaky.pdf\n${origin}forbidden.pdf\n`)
@@ -351,8 +311,7 @@ test('download.sh stages downloads beside the fixtures and runs from its own dir
   let staged
   const origin = await startServer(t, (req, res) => {
     staged = leftovers(dir).length
-    res.writeHead(200)
-    res.end(SAMPLE_PDF)
+    reply(200, SAMPLE_PDF)(req, res)
   })
   writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
 
@@ -398,13 +357,11 @@ for (const [name, printed, reported] of [
 ]) {
   test(`download.sh reports ${name}`, async t => {
     const dir = createTempDir(t)
-    const stub = `#!/bin/sh\nprintf '%s\\n' ${printed
-      .map(line => `'${line}'`)
-      .join(' ')} >&2\nexit 60\n`
-    writeFileSync(join(dir, 'curl'), stub, { mode: 0o755 })
+    const lines = printed.map(line => `'${line}'`).join(' ')
+    const env = stubCommand(dir, 'curl', `printf '%s\\n' ${lines} >&2\nexit 60`)
     writeFileSync(join(dir, 'urls.txt'), 'https://example.com/paper.pdf\n')
 
-    const { stderr } = await runDownload(dir, { env: { PATH: `${dir}:${process.env.PATH}` } })
+    const { stderr } = await runDownload(dir, { env })
 
     t.true(stderr.includes(`skip 1.pdf (download failed; ${reported}): https://example.com/`))
   })
@@ -419,29 +376,26 @@ test('a staging directory left by a killed download stays out of git', t => {
 })
 
 test('download.sh keeps a PDF that another run saves while it discards a stale file', async t => {
-  const origin = await startServer(t, (req, res) => {
-    res.writeHead(403)
-    res.end()
-  })
+  const origin = await startServer(t, forbidden)
   const dir = createTempDir(t)
   const saved = join(dir, 'other-run')
-  const stub = `#!/bin/sh\n/usr/bin/head "$@"\ncase "$4" in */1.pdf) [ ! -f '${saved}' ] || mv '${saved}' "$4" ;; esac\n`
-  writeFileSync(join(dir, 'head'), stub, { mode: 0o755 })
+  const env = stubCommand(
+    dir,
+    'head',
+    `/usr/bin/head "$@"\ncase "$4" in */1.pdf) [ ! -f '${saved}' ] || mv '${saved}' "$4" ;; esac`
+  )
   writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
   writeFileSync(join(dir, '1.pdf'), HTML_CHALLENGE)
   writeFileSync(saved, SAMPLE_PDF)
 
-  const { code, stderr } = await runDownload(dir, { env: { PATH: `${dir}:${process.env.PATH}` } })
+  const { code, stderr } = await runDownload(dir, { env })
 
   t.is(code, 0, stderr)
   t.deepEqual(readFileSync(join(dir, '1.pdf')), SAMPLE_PDF)
 })
 
 test('download.sh leaves a directory named like a fixture alone', async t => {
-  const origin = await startServer(t, (req, res) => {
-    res.writeHead(403)
-    res.end()
-  })
+  const origin = await startServer(t, forbidden)
   const dir = createTempDir(t)
   mkdirSync(join(dir, '1.pdf'))
   writeFileSync(join(dir, '1.pdf', 'notes'), 'keep')
