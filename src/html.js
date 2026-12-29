@@ -252,9 +252,9 @@ const replaceCssUrls = (url, stylesheet) =>
 const rewriteCssUrls = ({ $, url }) => {
   forEachElement($, element => {
     if (element.tagName === 'style') {
-      const stylesheet = $(element).html()
-      const rewritten = replaceCssUrls(url, stylesheet)
-      if (rewritten !== stylesheet) $(element).html(rewritten)
+      for (const child of element.children) {
+        if (child.type === 'text') child.data = replaceCssUrls(url, child.data)
+      }
     }
 
     const { style } = element.attribs

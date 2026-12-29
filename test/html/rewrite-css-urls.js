@@ -354,3 +354,22 @@ test('leave a relative css url when rewriteUrls is omitted', t => {
   t.false(output.includes('https://kikobeats.com/b.png'))
   t.false(output.includes('https://kikobeats.com/c.png'))
 })
+
+test('a rewritten stylesheet is not parsed as html again', t => {
+  const stray = '\udc00\udc00'
+  const output = rewriteStylesheet(`a{b:url(/i.png)}${stray}`)
+
+  t.is(output, `a{b:url(https://example.com/i.png)}${stray}`)
+})
+
+test('rewriting an svg style keeps its elements and escaped text', t => {
+  const output = rewriteBody(
+    '<svg><style>a{b:url(/i.png)}<g></g>c{d:url("/j.png?x=1&amp;y=2")}&lt;e/&gt;</style></svg>'
+  )
+
+  t.true(
+    output.includes(
+      '<svg><style>a{b:url(https://example.com/i.png)}<g></g>c{d:url("https://example.com/j.png?x=1&amp;y=2")}&lt;e/&gt;</style></svg>'
+    )
+  )
+})
