@@ -283,7 +283,7 @@ test.serial(
 test.serial('the fetch prerender runs alongside the browser is limited too', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'video/mp4' })
 
-  const { statusCode, headers, stats } = await getHTML(String(await url), {
+  const { statusCode, headers, stats, partial } = await getHTML(String(await url), {
     prerender: true,
     getBrowserless: async () => failedBrowserless(),
     maxBodySize: MAX_BODY_SIZE
@@ -291,6 +291,7 @@ test.serial('the fetch prerender runs alongside the browser is limited too', asy
 
   t.is(stats.mode, 'fetch')
   t.is(statusCode, 200)
+  t.true(partial)
   t.is(headers['content-type'], 'video/mp4')
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
