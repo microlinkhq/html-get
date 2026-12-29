@@ -3,9 +3,8 @@
 const { closeSync, existsSync, openSync, readFileSync, readSync } = require('fs')
 const { resolve } = require('path')
 
-const { isPdf } = require('../..')
+const { isPdf, PDF_HEAD } = require('../../src/pdf')
 
-const PDF_HEAD = 1024
 const PAGE_WIDTH = 612
 const PAGE_HEIGHT = 792
 const TOP_MARGIN = 72

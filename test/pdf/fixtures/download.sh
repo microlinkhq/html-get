@@ -9,14 +9,14 @@ fetch() {
   out="$1/$3.pdf"
   tmp="$2/$3.pdf"
 
-  if curl -fsSL --globoff --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 1 --retry-all-errors -o "$tmp" -- "$4"; then
+  if error=$(curl -fsSL --globoff --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 1 --retry-all-errors -o "$tmp" -- "$4" 2>&1); then
     if is_pdf "$tmp"; then
       mv -f -- "$tmp" "$out"
       return
     fi
     reason='not a PDF'
   else
-    reason='download failed'
+    reason="download failed; $(printf '%s\n' "$error" | tail -n 1)"
   fi
 
   if is_pdf "$out"; then

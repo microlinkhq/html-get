@@ -337,7 +337,8 @@ test('download.sh retries a dropped connection and reports why a download failed
 
   t.is(code, 0, stderr)
   t.true(isPdfFile(join(dir, '1.pdf')))
-  t.regex(stderr, /curl: \(22\).*403/)
+  t.regex(stderr, /^skip 2\.pdf \(download failed; curl: \(22\).*403\): .*forbidden\.pdf$/m)
+  t.notRegex(stderr, /^curl:/m)
 })
 
 test('download.sh stages downloads beside the fixtures and runs from its own directory', async t => {
