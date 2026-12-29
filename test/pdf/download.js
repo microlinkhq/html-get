@@ -48,12 +48,10 @@ const startServer = async (t, handler) => {
   return origin
 }
 
-const reply =
-  (status, body, headers) =>
-    (...[, res]) => {
-      res.writeHead(status, headers)
-      res.end(body)
-    }
+const reply = (status, body, headers) => (_, res) => {
+  res.writeHead(status, headers)
+  res.end(body)
+}
 
 const forbidden = reply(403)
 
@@ -76,16 +74,12 @@ const runDownload = (dir, { env, script = DOWNLOAD_SCRIPT, cwd, onSpawn } = {}) 
       cwd,
       detached: true,
       env: cleanEnv(env),
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: ['ignore', 'ignore', 'pipe']
     })
 
     onSpawn?.(child)
 
-    let stdout = ''
     let stderr = ''
-    child.stdout.on('data', chunk => {
-      stdout += chunk
-    })
     child.stderr.on('data', chunk => {
       stderr += chunk
     })
@@ -104,7 +98,7 @@ const runDownload = (dir, { env, script = DOWNLOAD_SCRIPT, cwd, onSpawn } = {}) 
 
     child.on('close', code => {
       clearTimeout(timer)
-      resolve({ code, stdout, stderr })
+      resolve({ code, stderr })
     })
   })
 
@@ -148,9 +142,8 @@ test('loadFixtures checks each fixture independently even when 1.pdf is missing 
   writeFileSync(join(dir, 'urls.txt'), `${urls[0]}\r\n\r\n${urls[1]}\n${urls[2]}\n`)
   writeFileSync(join(dir, '2.pdf'), SAMPLE_PDF)
 
-  const missingFirst = loadFixtures(dir)
   t.deepEqual(
-    missingFirst.map(({ url, ready }) => ({ url, ready })),
+    loadFixtures(dir).map(({ url, ready }) => ({ url, ready })),
     [
       { url: urls[0], ready: false },
       { url: urls[1], ready: true },
