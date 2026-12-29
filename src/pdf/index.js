@@ -135,6 +135,7 @@ module.exports = {
   extract,
   extractSafe,
   isPdf,
+  PDF_HEAD,
   isPdfLink,
   toBytes
 }
