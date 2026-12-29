@@ -444,3 +444,69 @@ test('download.sh leaves a directory named like a fixture alone on failure and s
   t.false(existsSync(join(dir, '2.pdf', '2.pdf')))
   t.regex(stderr, /skip 2\.pdf \(destination is a directory\)/)
 })
+
+test('download.sh recovers an abandoned fixture lock without taking a live worker lock', async t => {
+  const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
+  const dir = createTempDir(t)
+  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
+
+  const deadPid = spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim()
+  writeFileSync(join(dir, '.download.lock.1'), `${deadPid}\n`)
+
+  const recovered = await runDownload(dir)
+  t.is(recovered.code, 0, recovered.stderr)
+  t.true(isPdfFile(join(dir, '1.pdf')))
+  t.false(existsSync(join(dir, '.download.lock.1')))
+
+  rmSync(join(dir, '1.pdf'))
+  const liveLock = join(dir, '.download.lock.1')
+  writeFileSync(liveLock, `${process.pid}\n`)
+  let released = false
+  const releaseTimer = setTimeout(() => {
+    released = true
+    rmSync(liveLock, { force: true })
+  }, 400)
+  t.teardown(() => clearTimeout(releaseTimer))
+
+  const waited = await runDownload(dir)
+  t.true(released)
+  t.is(waited.code, 0, waited.stderr)
+  t.true(isPdfFile(join(dir, '1.pdf')))
+  t.false(existsSync(liveLock))
+})
+
+test('download.sh cleans up its fixture lock if interrupted right after acquisition', async t => {
+  const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
+  const dir = createTempDir(t)
+  const stubDir = createTempDir(t)
+  const lnBin = spawnSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).stdout.trim()
+  const env = stubCommand(stubDir, 'ln', `'${lnBin}' "$@"\nkill -TERM "$PPID"`)
+  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
+
+  const interrupted = await runDownload(dir, { env })
+  t.not(interrupted.code, 0)
+  t.false(existsSync(join(dir, '.download.lock.1')))
+
+  const retry = await runDownload(dir)
+  t.is(retry.code, 0, retry.stderr)
+  t.true(isPdfFile(join(dir, '1.pdf')))
+})
+
+test('download.sh worker exits without running curl when stop marker already exists', t => {
+  const dir = createTempDir(t)
+  const tmpDir = join(dir, '.download.stoptest')
+  mkdirSync(tmpDir)
+  writeFileSync(join(tmpDir, 'stop'), '')
+  const stubDir = createTempDir(t)
+  const ranMarker = join(dir, 'curl-ran')
+  const env = stubCommand(stubDir, 'curl', `touch '${ranMarker}'\nexit 0`)
+
+  const result = spawnSync(
+    'sh',
+    [DOWNLOAD_SCRIPT, '--fetch', dir, tmpDir, '1', 'https://example.com/paper.pdf'],
+    { env: cleanEnv(env) }
+  )
+
+  t.is(result.status, 143)
+  t.false(existsSync(ranMarker))
+})

@@ -9,20 +9,54 @@ curl_reason() {
   printf '%s\n' "$1" | awk '/curl:/ { curl = $0 } { last = $0 } END { print curl ? curl : last }'
 }
 
+is_pid_alive() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  ps -p "$1" >/dev/null 2>&1
+}
+
+release_owned_file() {
+  [ -n "$1" ] || return 0
+  if [ "$(cat "$1" 2>/dev/null || true)" = "$$" ]; then
+    rm -f -- "$1"
+  fi
+}
+
 with_fixture_lock() {
   lock="$1/.download.lock.$2"
-  shift 2
+  owner_file=$3
+  shift 3
   waited=0
-  while ! mkdir -- "$lock" 2>/dev/null; do
+  lock_file=$lock
+
+  while ! ln -- "$owner_file" "$lock" 2>/dev/null; do
+    owner=$(cat "$lock" 2>/dev/null || true)
+    if [ -n "$owner" ] && ! is_pid_alive "$owner"; then
+      reclaim="$lock.reclaim.$owner"
+      reclaim_file=$reclaim
+      if ln -- "$owner_file" "$reclaim" 2>/dev/null; then
+        if [ "$(cat "$lock" 2>/dev/null || true)" = "$owner" ] && ! is_pid_alive "$owner"; then
+          rm -f -- "$lock"
+        fi
+        release_owned_file "$reclaim_file"
+        reclaim_file=
+        continue
+      fi
+      reclaim_file=
+    fi
     waited=$((waited + 1))
-    [ "$waited" -le 50 ] || return 1
+    if [ "$waited" -gt 50 ]; then
+      lock_file=
+      return 1
+    fi
     sleep 0.1
   done
-  held_lock=$lock
+
   rc=0
   "$@" || rc=$?
-  rmdir -- "$lock" 2>/dev/null || true
-  held_lock=
+  release_owned_file "$lock_file"
+  lock_file=
   return "$rc"
 }
 
@@ -49,8 +83,10 @@ fetch() {
   out="$dir/$id.pdf"
   tmp="$tmp_dir/$id.pdf"
   pid_file="$tmp_dir/pid.$$"
+  owner_file="$tmp_dir/owner.$$"
   curl_pid=
-  held_lock=
+  lock_file=
+  reclaim_file=
 
   worker_cleanup() {
     if [ -n "$curl_pid" ]; then
@@ -58,11 +94,11 @@ fetch() {
       wait "$curl_pid" 2>/dev/null || true
       curl_pid=
     fi
-    if [ -n "$held_lock" ]; then
-      rmdir -- "$held_lock" 2>/dev/null || true
-      held_lock=
-    fi
-    rm -f -- "$pid_file"
+    release_owned_file "$reclaim_file"
+    reclaim_file=
+    release_owned_file "$lock_file"
+    lock_file=
+    rm -f -- "$owner_file" "$pid_file"
   }
   trap worker_cleanup EXIT
   trap 'exit 129' HUP
@@ -70,6 +106,8 @@ fetch() {
   trap 'exit 143' TERM
 
   printf '%s\n' "$$" > "$pid_file"
+  [ ! -e "$tmp_dir/stop" ] || exit 143
+  printf '%s\n' "$$" > "$owner_file"
 
   curl -fsSL --globoff --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 1 --retry-all-errors -o "$tmp" -- "$url" 2>"$tmp.err" &
   curl_pid=$!
@@ -78,7 +116,7 @@ fetch() {
     if [ -d "$out" ]; then
       reason='destination is a directory'
     elif is_pdf "$tmp"; then
-      if with_fixture_lock "$dir" "$id" promote_pdf "$tmp" "$out"; then
+      if with_fixture_lock "$dir" "$id" "$owner_file" promote_pdf "$tmp" "$out"; then
         return
       fi
       if [ -d "$out" ]; then
@@ -95,7 +133,7 @@ fetch() {
     reason="download failed; $(curl_reason "$error")"
   fi
 
-  if is_pdf "$out" || with_fixture_lock "$dir" "$id" check_or_discard "$out"; then
+  if is_pdf "$out" || with_fixture_lock "$dir" "$id" "$owner_file" check_or_discard "$out"; then
     printf 'keep %s.pdf (cached; %s): %s\n' "$id" "$reason" "$url" >&2
   else
     printf 'skip %s.pdf (%s): %s\n' "$id" "$reason" "$url" >&2
@@ -128,6 +166,7 @@ XARGS_PID=
 
 cleanup() {
   if [ -n "$XARGS_PID" ]; then
+    : > "$TMP_DIR/stop"
     kill -TERM "$XARGS_PID" 2>/dev/null || true
     for pid_file in "$TMP_DIR"/pid.*; do
       [ -f "$pid_file" ] || continue
