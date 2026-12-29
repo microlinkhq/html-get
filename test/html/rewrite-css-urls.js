@@ -369,7 +369,31 @@ test('rewriting an svg style keeps its elements and escaped text', t => {
 
   t.true(
     output.includes(
-      '<svg><style>a{b:url(https://example.com/i.png)}<g></g>c{d:url("https://example.com/j.png?x=1&amp;y=2")}&lt;e/&gt;</style></svg>'
+      '<svg><style>a{b:url(https://example.com/i.png)}c{d:url("https://example.com/j.png?x=1&amp;y=2")}&lt;e/&gt;<g></g></style></svg>'
     )
   )
+})
+
+test('an svg stylesheet split into several text nodes is read as one', t => {
+  const output = rewriteBody(
+    '<svg><style>a{b:url(<!--x-->/i.png)}/*<g></g>url(/j.png)*/</style></svg>'
+  )
+
+  t.true(
+    output.includes(
+      '<svg><style>a{b:url(https://example.com/i.png)}/*url(/j.png)*/<!--x--><g></g></style></svg>'
+    )
+  )
+})
+
+test('an svg style without a css url to rewrite is kept as written', t => {
+  const body = '<svg><style>a{}<g></g>b{}</style></svg>'
+
+  t.true(rewriteBody(body).includes(body))
+})
+
+test('a css url in a comment or a child element of an svg style is kept', t => {
+  const body = '<svg><style><!--url(/c.png)--><g>url(/g.png)</g></style></svg>'
+
+  t.true(rewriteBody(body).includes(body))
 })

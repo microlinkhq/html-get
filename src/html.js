@@ -26,6 +26,8 @@ const escapeAttr = value =>
 const metaTag = (key, value, attr = 'name') =>
   `<meta ${attr}="${key}" content="${escapeAttr(value)}">`
 
+const appendMarkup = (target, markup) => target.append(markup.toWellFormed())
+
 const addHead = ({ $, url, headers, pdfMeta = {} }) => {
   const tags = []
   const charset = getCharset(headers)
@@ -68,7 +70,7 @@ const addHead = ({ $, url, headers, pdfMeta = {} }) => {
     $('html').attr('lang', pdfMeta.lang)
   }
 
-  tags.forEach(tag => head.append(tag))
+  tags.forEach(tag => appendMarkup(head, tag))
 }
 
 const escapeText = text =>
@@ -249,13 +251,19 @@ const replaceCssUrls = (url, stylesheet) =>
     }
   )
 
+const rewriteStylesheet = (url, element) => {
+  const texts = element.children.filter(child => child.type === 'text')
+  const stylesheet = texts.map(text => text.data).join('')
+  const rewritten = replaceCssUrls(url, stylesheet)
+  if (rewritten === stylesheet) return
+  texts.forEach((text, index) => {
+    text.data = index === 0 ? rewritten : ''
+  })
+}
+
 const rewriteCssUrls = ({ $, url }) => {
   forEachElement($, element => {
-    if (element.tagName === 'style') {
-      for (const child of element.children) {
-        if (child.type === 'text') child.data = replaceCssUrls(url, child.data)
-      }
-    }
+    if (element.tagName === 'style') rewriteStylesheet(url, element)
 
     const { style } = element.attribs
     if (style) element.attribs.style = replaceCssUrls(url, style)
@@ -266,7 +274,8 @@ const rewriteCssUrls = ({ $, url }) => {
 
 const injectStyle = ({ $, styles }) =>
   castArray(styles).forEach(style =>
-    $('head').append(
+    appendMarkup(
+      $('head'),
       isUrl(style)
         ? `<link rel="stylesheet" type="text/css" href="${style}">`
         : `<style type="text/css">${style}</style>`
@@ -275,7 +284,8 @@ const injectStyle = ({ $, styles }) =>
 
 const injectScripts = ({ $, scripts, type }) =>
   castArray(scripts).forEach(script =>
-    $('head').append(
+    appendMarkup(
+      $('head'),
       isUrl(script)
         ? `<script src="${script}" type="${type}"></script>`
         : `<script type="${type}">${script}</script>`
