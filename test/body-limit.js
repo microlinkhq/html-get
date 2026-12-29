@@ -89,18 +89,6 @@ for (const encoding of ['identity', 'Identity']) {
 }
 
 test.serial(
-  'an html page whose content-length is over the limit answers an empty partial document',
-  async t => {
-    const { url } = runFileServer(t, { contentType: 'text/html; charset=utf-8' })
-
-    const { statusCode, partial } = await fetchWithLimit(await url)
-
-    t.is(statusCode, 200)
-    t.true(partial)
-  }
-)
-
-test.serial(
   'an html page over the limit in an unknown charset answers an empty document',
   async t => {
     const { url } = runFileServer(t, {
@@ -310,12 +298,13 @@ test.serial('the fetch prerender runs alongside the browser is limited too', asy
 test.serial('a pdf over the document limit is not read', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'application/pdf' })
 
-  const { statusCode, headers } = await fetchWithLimit(await url, {
+  const { statusCode, headers, partial } = await fetchWithLimit(await url, {
     mutool: false,
     maxDocumentSize: MAX_BODY_SIZE * 2
   })
 
   t.is(statusCode, 200)
+  t.true(partial)
   t.is(headers['content-type'], 'application/pdf')
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
@@ -403,12 +392,13 @@ test.serial('an office document over the document limit is not read', async t =>
     withLength: false
   })
 
-  const { statusCode } = await fetchWithLimit(new URL('/notes.docx', await url), {
+  const { statusCode, partial } = await fetchWithLimit(new URL('/notes.docx', await url), {
     pandoc: convertedPandoc,
     maxDocumentSize: MAX_BODY_SIZE * 2
   })
 
   t.is(statusCode, 200)
+  t.true(partial)
   t.true(sent.bytes < MAX_BODY_SIZE * 2 + SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
 

@@ -16,7 +16,7 @@ declare namespace htmlGet {
     statusCode: number | undefined
     /** Redirect history */
     redirects: Array<{ statusCode: number; url: string }>
-    /** Set when the body stopped arriving (a timeout or a dropped connection): `html` is what arrived before it. Also set when the response was over `maxBodySize` or `maxDocumentSize`: `html` then holds what an HTML page sent before the limit, or nothing */
+    /** Set when the body stopped arriving (a timeout or a dropped connection): `html` is what arrived before it. Also set when the response was over `maxBodySize` or `maxDocumentSize`: `html` then holds what an HTML page sent before the limit, or none of the body */
     partial?: true
     /** The body of an HTTP error the fetch got, decoded like `html`, which holds none of it except on a 404: for detecting a block page without extracting from it */
     errorHtml?: string
