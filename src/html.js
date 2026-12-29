@@ -164,7 +164,7 @@ const forEachElement = ($, visit) =>
 
 const LONG_TEXT_LENGTH = 1024
 
-// parse5 builds text, comment, and attribute strings one character at a time,
+// parse5 builds text, comment, and attribute strings out of many small pieces,
 // and V8 keeps every piece until something reads the whole string: over ten
 // times the size of the text.
 const joinPieces = text => Number(text)
