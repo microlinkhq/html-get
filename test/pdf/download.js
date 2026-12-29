@@ -412,3 +412,37 @@ test('a staging directory left by a killed download stays out of git', t => {
 
   t.is(status, 0)
 })
+
+test('download.sh keeps a PDF that another run saves while it discards a stale file', async t => {
+  const origin = await startServer(t, (req, res) => {
+    res.writeHead(403)
+    res.end()
+  })
+  const dir = createTempDir(t)
+  const saved = join(dir, 'other-run')
+  const stub = `#!/bin/sh\n/usr/bin/head "$@"\ncase "$4" in */1.pdf) [ ! -f '${saved}' ] || mv '${saved}' "$4" ;; esac\n`
+  writeFileSync(join(dir, 'head'), stub, { mode: 0o755 })
+  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
+  writeFileSync(join(dir, '1.pdf'), HTML_CHALLENGE)
+  writeFileSync(saved, SAMPLE_PDF)
+
+  const { code, stderr } = await runDownload(dir, { env: { PATH: `${dir}:${process.env.PATH}` } })
+
+  t.is(code, 0, stderr)
+  t.deepEqual(readFileSync(join(dir, '1.pdf')), SAMPLE_PDF)
+})
+
+test('download.sh leaves a directory named like a fixture alone', async t => {
+  const origin = await startServer(t, (req, res) => {
+    res.writeHead(403)
+    res.end()
+  })
+  const dir = createTempDir(t)
+  mkdirSync(join(dir, '1.pdf'))
+  writeFileSync(join(dir, '1.pdf', 'notes'), 'keep')
+  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
+
+  await runDownload(dir)
+
+  t.true(existsSync(join(dir, '1.pdf', 'notes')))
+})

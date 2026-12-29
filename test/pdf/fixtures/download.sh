@@ -9,6 +9,12 @@ curl_reason() {
   printf '%s\n' "$1" | awk '/curl:/ { curl = $0 } { last = $0 } END { print curl ? curl : last }'
 }
 
+discard_stale() {
+  if [ -f "$1" ] && mv -f -- "$1" "$2" && is_pdf "$2"; then
+    mv -f -- "$2" "$1"
+  fi
+}
+
 fetch() {
   out="$1/$3.pdf"
   tmp="$2/$3.pdf"
@@ -26,7 +32,7 @@ fetch() {
   if is_pdf "$out"; then
     printf 'keep %s.pdf (cached; %s): %s\n' "$3" "$reason" "$4" >&2
   else
-    rm -f -- "$out"
+    discard_stale "$out" "$tmp"
     printf 'skip %s.pdf (%s): %s\n' "$3" "$reason" "$4" >&2
   fi
 }
