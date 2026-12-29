@@ -1,6 +1,7 @@
 'use strict'
 
 const { createGzip, gzipSync } = require('zlib')
+const { load } = require('cheerio')
 const { runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
@@ -63,7 +64,7 @@ test.serial('a file whose content-length is over the limit is not read', async t
 
   t.is(stats.mode, 'fetch')
   t.is(statusCode, 200)
-  t.is(partial, undefined)
+  t.true(partial)
   t.is(headers['content-type'], 'video/mp4')
   t.is(Number(headers['content-length']), FILE_SIZE)
   t.is(answeredUrl, String(await url))
@@ -88,14 +89,14 @@ for (const encoding of ['identity', 'Identity']) {
 }
 
 test.serial(
-  'an html page whose content-length is over the limit answers no partial html',
+  'an html page whose content-length is over the limit answers an empty partial document',
   async t => {
     const { url } = runFileServer(t, { contentType: 'text/html; charset=utf-8' })
 
     const { statusCode, partial } = await fetchWithLimit(await url)
 
     t.is(statusCode, 200)
-    t.is(partial, undefined)
+    t.true(partial)
   }
 )
 
@@ -110,9 +111,33 @@ test.serial(
     const { statusCode, partial } = await fetchWithLimit(await url)
 
     t.is(statusCode, 200)
-    t.is(partial, undefined)
+    t.true(partial)
   }
 )
+
+const refusedCases = [
+  { contentType: 'application/xml', withLength: true },
+  { contentType: 'application/xml', withLength: false },
+  { contentType: 'application/json', withLength: true },
+  { contentType: 'application/json', withLength: false },
+  { contentType: 'text/html; charset=utf-8', withLength: true }
+]
+
+for (const { contentType, withLength } of refusedCases) {
+  const length = withLength ? 'with' : 'without'
+  test.serial(
+    `${contentType} over the limit ${length} content-length is partial and empty`,
+    async t => {
+      const { url } = runFileServer(t, { contentType, withLength, size: MAX_BODY_SIZE * 2 })
+
+      const { html, statusCode, partial } = await fetchWithLimit(await url)
+
+      t.is(statusCode, 200)
+      t.true(partial)
+      t.is(load(html)('body').text(), '')
+    }
+  )
+}
 
 test.serial('an html page of exactly the limit is read whole', async t => {
   const head = '<html><head><title>Exact</title></head><body>'
