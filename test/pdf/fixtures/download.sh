@@ -6,7 +6,7 @@ is_pdf() {
 }
 
 curl_reason() {
-  printf '%s\n' "$1" | awk '/^curl:/ { curl = $0 } { last = $0 } END { print curl ? curl : last }'
+  printf '%s\n' "$1" | awk '/curl:/ { curl = $0 } { last = $0 } END { print curl ? curl : last }'
 }
 
 fetch() {
