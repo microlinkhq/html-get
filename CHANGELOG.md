@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 3.1.6 (2026-12-29)
+
+
+### Bug Fixes
+
+* **test:** validate PDF fixtures on download and skip non-PDFs ([#361](https://github.com/microlinkhq/html-get/issues/361)) ([e7e8604](https://github.com/microlinkhq/html-get/commit/e7e86042f0759cc11a30d7c648edbd337e70ddac)), closes [#50](https://github.com/microlinkhq/html-get/issues/50) [#339](https://github.com/microlinkhq/html-get/issues/339)
+
 ### 3.1.5 (2026-12-29)
 
 
