@@ -61,7 +61,7 @@
     "p-cancelable": "~2.1.0",
     "p-retry": "~4.6.0",
     "parse5": "~8.1.1",
-    "parse5-htmlparser2-tree-adapter": "~7.1.0",
+    "parse5-htmlparser2-tree-adapter": "~8.0.2",
     "tinyspawn": "~1.5.12",
     "top-sites": "~1.1.224",
     "unpdf": "~3.1.0"
