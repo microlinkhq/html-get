@@ -11,9 +11,13 @@ curl_reason() {
 
 is_pid_alive() {
   case "$1" in
-    ''|*[!0-9]*) return 1 ;;
+    ''|0*|*[!0-9]*) return 1 ;;
   esac
-  ps -p "$1" >/dev/null 2>&1
+  err=$(LC_ALL=C kill -0 "$1" 2>&1) && return 0
+  case "$err" in
+    *[Pp]erm*|*[Oo]wner*|*EPERM*) return 0 ;;
+  esac
+  return 1
 }
 
 release_owned_file() {
@@ -31,6 +35,11 @@ with_fixture_lock() {
   lock_file=$lock
 
   while ! ln -- "$owner_file" "$lock" 2>/dev/null; do
+    waited=$((waited + 1))
+    if [ "$waited" -gt 50 ]; then
+      lock_file=
+      return 1
+    fi
     owner=$(cat "$lock" 2>/dev/null || true)
     if [ -n "$owner" ] && ! is_pid_alive "$owner"; then
       reclaim="$lock.reclaim.$owner"
@@ -44,11 +53,11 @@ with_fixture_lock() {
         continue
       fi
       reclaim_file=
-    fi
-    waited=$((waited + 1))
-    if [ "$waited" -gt 50 ]; then
-      lock_file=
-      return 1
+      reclaimer=$(cat "$reclaim" 2>/dev/null || true)
+      if [ -n "$reclaimer" ] && ! is_pid_alive "$reclaimer"; then
+        rm -f -- "$reclaim"
+        continue
+      fi
     fi
     sleep 0.1
   done

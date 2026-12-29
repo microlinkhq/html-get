@@ -445,6 +445,16 @@ test('download.sh leaves a directory named like a fixture alone on failure and s
   t.regex(stderr, /skip 2\.pdf \(destination is a directory\)/)
 })
 
+const LN_BIN = spawnSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).stdout.trim()
+
+const waitForFile = async filePath => {
+  const deadline = Date.now() + 5000
+  while (!existsSync(filePath)) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${filePath}`)
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+}
+
 test('download.sh recovers an abandoned fixture lock without taking a live worker lock', async t => {
   const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
   const dir = createTempDir(t)
@@ -460,27 +470,84 @@ test('download.sh recovers an abandoned fixture lock without taking a live worke
 
   rmSync(join(dir, '1.pdf'))
   const liveLock = join(dir, '.download.lock.1')
+  const sawAttempt = join(dir, 'saw-lock-attempt')
+  const stubDir = createTempDir(t)
+  const env = stubCommand(
+    stubDir,
+    'ln',
+    `if '${LN_BIN}' "$@"; then exit 0; fi\ntouch '${sawAttempt}'\nexit 1`
+  )
   writeFileSync(liveLock, `${process.pid}\n`)
-  let released = false
-  const releaseTimer = setTimeout(() => {
-    released = true
-    rmSync(liveLock, { force: true })
-  }, 400)
-  t.teardown(() => clearTimeout(releaseTimer))
 
-  const waited = await runDownload(dir)
-  t.true(released)
+  const waitPromise = runDownload(dir, { env })
+  await waitForFile(sawAttempt)
+  await new Promise(resolve => setTimeout(resolve, 200))
+
+  const lockOwnerBeforeRelease = existsSync(liveLock) ? readFileSync(liveLock, 'utf8').trim() : null
+  const promotedBeforeRelease = existsSync(join(dir, '1.pdf'))
+  rmSync(liveLock, { force: true })
+
+  const waited = await waitPromise
+  t.is(lockOwnerBeforeRelease, String(process.pid))
+  t.false(promotedBeforeRelease)
   t.is(waited.code, 0, waited.stderr)
   t.true(isPdfFile(join(dir, '1.pdf')))
   t.false(existsSync(liveLock))
+})
+
+test('download.sh recovers an abandoned reclaim link without taking a live reclaimer lock', async t => {
+  const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
+  const dir = createTempDir(t)
+  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
+
+  const deadPid = spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim()
+  const deadReclaimer = spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim()
+  const lockPath = join(dir, '.download.lock.1')
+  const reclaimPath = join(dir, `.download.lock.1.reclaim.${deadPid}`)
+  writeFileSync(lockPath, `${deadPid}\n`)
+  writeFileSync(reclaimPath, `${deadReclaimer}\n`)
+
+  const recovered = await runDownload(dir)
+  t.is(recovered.code, 0, recovered.stderr)
+  t.true(isPdfFile(join(dir, '1.pdf')))
+  t.false(existsSync(lockPath))
+  t.false(existsSync(reclaimPath))
+
+  rmSync(join(dir, '1.pdf'))
+  const sawReclaimAttempt = join(dir, 'saw-reclaim-attempt')
+  const stubDir = createTempDir(t)
+  const env = stubCommand(
+    stubDir,
+    'ln',
+    `if '${LN_BIN}' "$@"; then exit 0; fi\ncase "$3" in *.reclaim.*) touch '${sawReclaimAttempt}' ;; esac\nexit 1`
+  )
+  writeFileSync(lockPath, `${deadPid}\n`)
+  writeFileSync(reclaimPath, `${process.pid}\n`)
+
+  const waitPromise = runDownload(dir, { env })
+  await waitForFile(sawReclaimAttempt)
+  await new Promise(resolve => setTimeout(resolve, 200))
+
+  const reclaimerBeforeRelease = existsSync(reclaimPath)
+    ? readFileSync(reclaimPath, 'utf8').trim()
+    : null
+  const promotedBeforeRelease = existsSync(join(dir, '1.pdf'))
+  rmSync(reclaimPath, { force: true })
+
+  const waited = await waitPromise
+  t.is(reclaimerBeforeRelease, String(process.pid))
+  t.false(promotedBeforeRelease)
+  t.is(waited.code, 0, waited.stderr)
+  t.true(isPdfFile(join(dir, '1.pdf')))
+  t.false(existsSync(lockPath))
+  t.false(existsSync(reclaimPath))
 })
 
 test('download.sh cleans up its fixture lock if interrupted right after acquisition', async t => {
   const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
   const dir = createTempDir(t)
   const stubDir = createTempDir(t)
-  const lnBin = spawnSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).stdout.trim()
-  const env = stubCommand(stubDir, 'ln', `'${lnBin}' "$@"\nkill -TERM "$PPID"`)
+  const env = stubCommand(stubDir, 'ln', `'${LN_BIN}' "$@"\nkill -TERM "$PPID"`)
   writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
 
   const interrupted = await runDownload(dir, { env })
