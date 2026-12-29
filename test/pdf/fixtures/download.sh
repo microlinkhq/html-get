@@ -24,23 +24,31 @@ check_or_discard() {
   return 1
 }
 
+acquire_lock_fd9() {
+  if command -v flock >/dev/null 2>&1; then
+    flock 9
+  elif command -v lockf >/dev/null 2>&1; then
+    lockf -s 9
+  elif command -v perl >/dev/null 2>&1; then
+    perl -MFcntl=:flock -e 'open my $fh, ">>&=", 9 or die $!; flock $fh, LOCK_EX or die $!'
+  else
+    return 1
+  fi
+}
+
 run_locked() {
   lock=$1
   shift
-  if command -v flock >/dev/null 2>&1; then
-    flock "$lock" sh "$0" "$@" &
-  elif command -v lockf >/dev/null 2>&1; then
-    lockf -k -s "$lock" sh "$0" "$@" &
-  else
-    sh "$0" "$@" &
-  fi
+  (
+    exec 9>>"$lock"
+    acquire_lock_fd9 || exit 125
+    "$@"
+  ) &
   child_pid=$!
-  if wait "$child_pid"; then
-    child_pid=
-    return 0
-  fi
+  rc=0
+  wait "$child_pid" || rc=$?
   child_pid=
-  return 1
+  return "$rc"
 }
 
 fetch() {
@@ -77,7 +85,12 @@ fetch() {
     if [ -d "$out" ]; then
       reason='destination is a directory'
     elif is_pdf "$tmp"; then
-      if run_locked "$lock" --promote "$tmp" "$out"; then
+      rc=0
+      run_locked "$lock" promote_pdf "$tmp" "$out" || rc=$?
+      if [ "$rc" -eq 0 ]; then
+        return
+      fi
+      if [ "$rc" -eq 125 ] && promote_pdf "$tmp" "$out"; then
         return
       fi
       if [ -d "$out" ]; then
@@ -94,30 +107,18 @@ fetch() {
     reason="download failed; $(curl_reason "$error")"
   fi
 
-  if is_pdf "$out" || run_locked "$lock" --discard "$out"; then
+  if is_pdf "$out" || run_locked "$lock" check_or_discard "$out"; then
     printf 'keep %s.pdf (cached; %s): %s\n' "$id" "$reason" "$url" >&2
   else
     printf 'skip %s.pdf (%s): %s\n' "$id" "$reason" "$url" >&2
   fi
 }
 
-case "${1:-}" in
-  --fetch)
-    shift
-    fetch "$@"
-    exit
-    ;;
-  --promote)
-    shift
-    promote_pdf "$@"
-    exit
-    ;;
-  --discard)
-    shift
-    check_or_discard "$@"
-    exit
-    ;;
-esac
+if [ "${1:-}" = --fetch ]; then
+  shift
+  fetch "$@"
+  exit
+fi
 
 DIR_ARG="${1:-$(dirname -- "$0")}"
 if [ ! -d "$DIR_ARG" ]; then

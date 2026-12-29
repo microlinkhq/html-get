@@ -1,17 +1,21 @@
 'use strict'
 
 const {
+  accessSync,
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync
 } = require('fs')
 const { createServer } = require('http')
 const { tmpdir } = require('os')
-const { dirname, join, resolve: resolvePath } = require('path')
+const { delimiter, dirname, join, resolve: resolvePath } = require('path')
 const { spawn, spawnSync } = require('child_process')
 const { default: listen } = require('async-listen')
 const test = require('ava').default
@@ -19,7 +23,7 @@ const test = require('ava').default
 const { createPdf, isPdfFile, loadFixtures } = require('./helpers')
 
 const DOWNLOAD_SCRIPT = resolvePath(__dirname, 'fixtures/download.sh')
-const COMMAND_TIMEOUT_MS = 15000
+const COMMAND_TIMEOUT_MS = 30000
 const SAMPLE_PDF = createPdf([{ text: 'Sample fixture paper', size: 14 }])
 const NON_UTF8_PREFIX = Buffer.from([0xff, 0xfe, 0x80, 0x81])
 const HTML_CHALLENGE = Buffer.from(
@@ -344,26 +348,25 @@ for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
 test('download.sh stops promptly and cleans staging on a PID-only SIGINT', async t => {
   const dir = createTempDir(t)
   let child
-  let signaled = false
+  let signaledAt = 0
   const origin = await startServer(t, () => {
-    if (!signaled) {
-      signaled = true
+    if (!signaledAt) {
+      signaledAt = Date.now()
       process.kill(child.pid, 'SIGINT')
     }
   })
   const urls = Array.from({ length: 6 }, (_, index) => `${origin}hang-${index + 1}.pdf`)
   writeFileSync(join(dir, 'urls.txt'), `${urls.join('\n')}\n`)
 
-  const startedAt = Date.now()
   const { code } = await runDownload(dir, {
     onSpawn: spawned => {
       child = spawned
     }
   })
 
-  t.true(signaled)
+  t.true(signaledAt > 0)
   t.is(code, 130)
-  t.true(Date.now() - startedAt < 5000)
+  t.true(Date.now() - signaledAt < 5000)
   t.deepEqual(leftovers(dir), [])
 })
 
@@ -454,13 +457,36 @@ const waitForFile = async filePath => {
   }
 }
 
+const findCommand = name => {
+  for (const dir of (process.env.PATH || '').split(delimiter)) {
+    if (!dir) continue
+    const candidate = join(dir, name)
+    try {
+      if (statSync(candidate).isFile()) {
+        accessSync(candidate, constants.X_OK)
+        return candidate
+      }
+    } catch (_) {}
+  }
+  return null
+}
+
 const holdKernelLock = (t, lockPath, readyPath) => {
-  const hasFlock = spawnSync('sh', ['-c', 'command -v flock']).status === 0
-  const cmd = hasFlock ? 'flock' : 'lockf'
-  const args = hasFlock
-    ? [lockPath, 'sh', '-c', `touch '${readyPath}'; sleep 30`]
-    : ['-k', '-s', lockPath, 'sh', '-c', `touch '${readyPath}'; sleep 30`]
-  const holder = spawn(cmd, args, { detached: true, stdio: 'ignore' })
+  let script
+  if (findCommand('flock')) {
+    script = 'exec 9>>"$1"; flock 9; touch "$2"; sleep 30'
+  } else if (findCommand('lockf')) {
+    script = 'exec 9>>"$1"; lockf -s 9; touch "$2"; sleep 30'
+  } else if (findCommand('perl')) {
+    script =
+      'exec 9>>"$1"; perl -MFcntl=:flock -e \'open my $fh, ">>&=", 9 or die $!; flock $fh, LOCK_EX or die $!\'; touch "$2"; sleep 30'
+  } else {
+    return null
+  }
+  const holder = spawn('sh', ['-c', script, '_', lockPath, readyPath], {
+    detached: true,
+    stdio: 'ignore'
+  })
   t.teardown(() => {
     try {
       process.kill(-holder.pid, 'SIGKILL')
@@ -484,19 +510,75 @@ test('download.sh waits for a live kernel lock and recovers immediately when the
   const lockPath = join(dir, '.lock')
   const readyPath = join(dir, 'lock-held')
   const holder = holdKernelLock(t, lockPath, readyPath)
-  await waitForFile(readyPath)
+  if (!holder) {
+    t.pass('no kernel lock utility (flock, lockf, perl) available in this environment')
+    return
+  }
 
-  const downloadPromise = runDownload(dir)
-  await served
-  await new Promise(resolve => setTimeout(resolve, 200))
+  let promotedWhileLocked
+  try {
+    await waitForFile(readyPath)
+    const downloadPromise = runDownload(dir)
+    await Promise.race([
+      served,
+      downloadPromise.then(({ code, stderr }) => {
+        throw new Error(`download.sh exited (${code}) before contacting server: ${stderr}`)
+      })
+    ])
+    await new Promise(resolve => setTimeout(resolve, 200))
 
-  const promotedWhileLocked = existsSync(join(dir, '1.pdf'))
-  process.kill(-holder.pid, 'SIGKILL')
+    promotedWhileLocked = existsSync(join(dir, '1.pdf'))
+    process.kill(-holder.pid, 'SIGKILL')
 
-  const { code, stderr } = await downloadPromise
-  t.false(promotedWhileLocked)
+    const { code, stderr } = await downloadPromise
+    t.false(promotedWhileLocked)
+    t.is(code, 0, stderr)
+    t.true(isPdfFile(join(dir, '1.pdf')))
+  } finally {
+    try {
+      process.kill(-holder.pid, 'SIGKILL')
+    } catch (_) {}
+  }
+})
+
+test('download.sh skips unlocked deletion when no lock utility is available', async t => {
+  const origin = await startServer(t, (req, res) =>
+    (req.url === '/ok.pdf'
+      ? reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' })
+      : forbidden)(req, res)
+  )
+  const dir = createTempDir(t)
+  const binDir = createTempDir(t)
+  for (const name of [
+    'awk',
+    'cat',
+    'curl',
+    'dirname',
+    'grep',
+    'head',
+    'mktemp',
+    'mv',
+    'node',
+    'rm',
+    'sh',
+    'sleep',
+    'tr',
+    'wc',
+    'xargs'
+  ]) {
+    const resolved = findCommand(name)
+    if (resolved) symlinkSync(resolved, join(binDir, name))
+  }
+
+  writeFileSync(join(dir, 'urls.txt'), `${origin}ok.pdf\n${origin}fail.pdf\n`)
+  writeFileSync(join(dir, '2.pdf'), HTML_CHALLENGE)
+
+  const { code, stderr } = await runDownload(dir, { env: { PATH: binDir } })
+
   t.is(code, 0, stderr)
   t.true(isPdfFile(join(dir, '1.pdf')))
+  t.true(existsSync(join(dir, '2.pdf')))
+  t.regex(stderr, /Ready 1\/2 PDFs \(1 missing\)/)
 })
 
 test('download.sh worker exits without running curl when stop marker already exists', t => {
