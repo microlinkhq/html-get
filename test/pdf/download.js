@@ -1,9 +1,17 @@
 'use strict'
 
-const { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } = require('fs')
+const {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} = require('fs')
 const { createServer } = require('http')
 const { tmpdir } = require('os')
-const { join, resolve: resolvePath } = require('path')
+const { dirname, join, resolve: resolvePath } = require('path')
 const { spawn } = require('child_process')
 const { default: listen } = require('async-listen')
 const test = require('ava').default
@@ -46,13 +54,16 @@ const cleanEnv = extra => {
   return env
 }
 
-const runDownload = (dir, { env } = {}) =>
+const runDownload = (dir, { env, script = DOWNLOAD_SCRIPT, cwd, onSpawn } = {}) =>
   new Promise((resolve, reject) => {
-    const child = spawn('sh', [DOWNLOAD_SCRIPT, dir], {
+    const child = spawn('sh', [script, dir], {
+      cwd,
       detached: true,
       env: cleanEnv(env),
       stdio: ['ignore', 'pipe', 'pipe']
     })
+
+    onSpawn?.(child)
 
     let stdout = ''
     let stderr = ''
@@ -261,3 +272,107 @@ test('download.sh handles empty and missing urls.txt and exits non-zero when all
   t.false(existsSync(join(failDir, '2.pdf')))
   t.regex(failResult.stderr, /Ready 0\/2 PDFs \(2 missing\)/)
 })
+
+const leftovers = dir => readdirSync(dir).filter(name => name.startsWith('.download.'))
+
+const pdfWithMagicAt = offset => Buffer.concat([Buffer.alloc(offset, 0x20), SAMPLE_PDF])
+
+test('download.sh and loadFixtures agree on the last byte where %PDF may start', async t => {
+  const origin = await startServer(t, (req, res) => {
+    res.writeHead(200)
+    res.end(pdfWithMagicAt(req.url === '/last.pdf' ? 1020 : 1021))
+  })
+  const dir = createTempDir(t)
+  writeFileSync(join(dir, 'urls.txt'), `${origin}last.pdf\n${origin}late.pdf\n`)
+
+  const { code, stderr } = await runDownload(dir)
+
+  t.is(code, 0, stderr)
+  t.deepEqual([existsSync(join(dir, '1.pdf')), existsSync(join(dir, '2.pdf'))], [true, false])
+  t.deepEqual(
+    loadFixtures(dir).map(({ ready }) => ready),
+    [true, false]
+  )
+})
+
+test('download.sh reads urls.txt as loadFixtures does and requests each URL literally', async t => {
+  const requested = []
+  const origin = await startServer(t, (req, res) => {
+    requested.push(req.url)
+    res.writeHead(200)
+    res.end(SAMPLE_PDF)
+  })
+  const dir = createTempDir(t)
+  writeFileSync(
+    join(dir, 'urls.txt'),
+    `\ufeff${origin}bom.pdf\n\f\n\v\n\u00a0\n  ${origin}glob.pdf?v=[1-2]{a,b}  \n${origin}last.pdf`
+  )
+
+  const { code, stderr } = await runDownload(dir)
+
+  t.is(code, 0, stderr)
+  t.deepEqual(requested.sort(), ['/bom.pdf', '/glob.pdf?v=[1-2]{a,b}', '/last.pdf'])
+  t.deepEqual(
+    loadFixtures(dir).map(({ ready }) => ready),
+    [true, true, true]
+  )
+})
+
+test('download.sh retries a dropped connection and reports why a download failed', async t => {
+  let attempts = 0
+  const origin = await startServer(t, (req, res) => {
+    if (req.url === '/flaky.pdf') {
+      if (++attempts === 1) return req.socket.destroy()
+      res.writeHead(200)
+      return res.end(SAMPLE_PDF)
+    }
+    res.writeHead(403)
+    res.end()
+  })
+  const dir = createTempDir(t)
+  writeFileSync(join(dir, 'urls.txt'), `${origin}flaky.pdf\n${origin}forbidden.pdf\n`)
+
+  const { code, stderr } = await runDownload(dir)
+
+  t.is(code, 0, stderr)
+  t.true(isPdfFile(join(dir, '1.pdf')))
+  t.regex(stderr, /curl: \(22\).*403/)
+})
+
+test('download.sh stages downloads beside the fixtures and runs from its own directory', async t => {
+  const dir = createTempDir(t)
+  let staged
+  const origin = await startServer(t, (req, res) => {
+    staged = leftovers(dir).length
+    res.writeHead(200)
+    res.end(SAMPLE_PDF)
+  })
+  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
+
+  const { code, stderr } = await runDownload(dir, {
+    script: 'download.sh',
+    cwd: dirname(DOWNLOAD_SCRIPT)
+  })
+
+  t.is(code, 0, stderr)
+  t.is(staged, 1)
+  t.deepEqual(leftovers(dir), [])
+})
+
+for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
+  test(`download.sh removes its staging directory on ${signal}`, async t => {
+    const dir = createTempDir(t)
+    let child
+    const origin = await startServer(t, () => process.kill(-child.pid, signal))
+    writeFileSync(join(dir, 'urls.txt'), `${origin}hang.pdf\n`)
+
+    const { code } = await runDownload(dir, {
+      onSpawn: spawned => {
+        child = spawned
+      }
+    })
+
+    t.not(code, 0)
+    t.deepEqual(leftovers(dir), [])
+  })
+}

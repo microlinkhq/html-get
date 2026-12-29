@@ -117,18 +117,20 @@ const isPdfFile = filePath => {
   }
 }
 
-const loadFixtures = dir => {
-  const urlsPath = resolve(dir, 'urls.txt')
-  if (!existsSync(urlsPath)) return []
-  const urls = readFileSync(urlsPath, 'utf8')
-    .split(/\r?\n/)
+const readUrls = urlsPath =>
+  readFileSync(urlsPath, 'utf8')
+    .split('\n')
     .map(line => line.trim())
     .filter(Boolean)
 
-  return urls.map((url, index) => {
+const loadFixtures = dir => {
+  const urlsPath = resolve(dir, 'urls.txt')
+  if (!existsSync(urlsPath)) return []
+
+  return readUrls(urlsPath).map((url, index) => {
     const filePath = resolve(dir, `${index + 1}.pdf`)
     return { url, filePath, ready: isPdfFile(filePath) }
   })
 }
 
-module.exports = { createPdf, isPdfFile, loadFixtures }
+module.exports = { createPdf, isPdfFile, loadFixtures, readUrls }

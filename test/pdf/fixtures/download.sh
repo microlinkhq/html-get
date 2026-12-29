@@ -1,6 +1,38 @@
 #!/usr/bin/env sh
 set -eu
 
+is_pdf() {
+  [ -f "$1" ] && head -c 1024 -- "$1" | LC_ALL=C grep -aFq '%PDF'
+}
+
+fetch() {
+  out="$1/$3.pdf"
+  tmp="$2/$3.pdf"
+
+  if curl -fsSL --globoff --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 1 --retry-all-errors -o "$tmp" -- "$4"; then
+    if is_pdf "$tmp"; then
+      mv -f -- "$tmp" "$out"
+      return
+    fi
+    reason='not a PDF'
+  else
+    reason='download failed'
+  fi
+
+  if is_pdf "$out"; then
+    printf 'keep %s.pdf (cached; %s): %s\n' "$3" "$reason" "$4" >&2
+  else
+    rm -f -- "$out"
+    printf 'skip %s.pdf (%s): %s\n' "$3" "$reason" "$4" >&2
+  fi
+}
+
+if [ "${1:-}" = --fetch ]; then
+  shift
+  fetch "$@"
+  exit
+fi
+
 DIR_ARG="${1:-$(dirname -- "$0")}"
 if [ ! -d "$DIR_ARG" ]; then
   printf 'directory not found: %s\n' "$DIR_ARG" >&2
@@ -15,51 +47,22 @@ if [ ! -f "$URLS" ]; then
   exit 1
 fi
 
-TMP_DIR=$(mktemp -d)
-cleanup() {
-  rm -rf -- "$TMP_DIR"
-}
-trap cleanup EXIT
-trap 'cleanup; trap - INT; kill -INT $$' INT
-trap 'cleanup; trap - TERM; kill -TERM $$' TERM
+HELPERS="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/helpers.js"
+TMP_DIR=$(mktemp -d "$DIR/.download.XXXXXX")
+trap 'rm -rf -- "$TMP_DIR"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-is_pdf() {
-  [ -f "$1" ] && head -c 1024 -- "$1" | LC_ALL=C grep -aFq '%PDF'
-}
-
-total=$(awk '{ sub(/\r$/, "") } NF { n++ } END { print n + 0 }' "$URLS")
+node -e '
+  const [helpers, urls] = process.argv.slice(1)
+  for (const url of require(helpers).readUrls(urls)) console.log(url)
+' "$HELPERS" "$URLS" > "$TMP_DIR/urls"
+total=$(($(wc -l < "$TMP_DIR/urls")))
 
 if [ "$total" -gt 0 ]; then
-  awk '{ sub(/\r$/, "") } NF { n++; printf "%d%c%s%c", n, 0, $1, 0 }' "$URLS" | \
-    FIXTURES_DIR="$DIR" FIXTURES_TMP="$TMP_DIR" xargs -0 -n 2 -P 8 sh -c '
-      set -eu
-      id=$1
-      url=$2
-      out="$FIXTURES_DIR/$id.pdf"
-      tmp="$FIXTURES_TMP/$id.pdf"
-
-      is_pdf() {
-        [ -f "$1" ] && head -c 1024 -- "$1" | LC_ALL=C grep -aFq "%PDF"
-      }
-
-      if curl -fsL --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 1 -o "$tmp" -- "$url"; then
-        if is_pdf "$tmp"; then
-          mv -f -- "$tmp" "$out"
-          exit 0
-        fi
-        reason="not a PDF"
-      else
-        reason="download failed"
-      fi
-
-      rm -f -- "$tmp"
-      if is_pdf "$out"; then
-        printf "keep %s.pdf (cached; %s): %s\n" "$id" "$reason" "$url" >&2
-      else
-        rm -f -- "$out"
-        printf "skip %s.pdf (%s): %s\n" "$id" "$reason" "$url" >&2
-      fi
-    ' _
+  awk '{ print NR; print }' "$TMP_DIR/urls" | tr '\n' '\0' |
+    xargs -0 -n 2 -P 8 sh "$0" --fetch "$DIR" "$TMP_DIR"
 fi
 
 ok=0
