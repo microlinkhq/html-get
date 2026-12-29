@@ -60,7 +60,7 @@
     "null-prototype-object": "~1.2.7",
     "p-cancelable": "~2.1.0",
     "p-retry": "~4.6.0",
-    "parse5": "~7.3.0",
+    "parse5": "~8.1.1",
     "parse5-htmlparser2-tree-adapter": "~7.1.0",
     "tinyspawn": "~1.5.12",
     "top-sites": "~1.1.224",
