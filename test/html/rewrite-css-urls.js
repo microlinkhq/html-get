@@ -397,3 +397,17 @@ test('a css url in a comment or a child element of an svg style is kept', t => {
 
   t.true(rewriteBody(body).includes(body))
 })
+
+test('a tag split across svg style text nodes stays escaped once joined', t => {
+  for (const namespace of ['svg', 'math']) {
+    const output = rewriteBody(
+      `<${namespace}><style>&lt;<!---->img src=x>url(/i.png)</style></${namespace}>`
+    )
+
+    t.true(
+      output.includes(
+        `<${namespace}><style>&lt;img src=x&gt;url(https://example.com/i.png)<!----></style></${namespace}>`
+      )
+    )
+  }
+})
