@@ -29,6 +29,7 @@ run_locked() {
   shift
   (
     acq_pid=
+    stop_code=
     lock_cleanup() {
       if [ -n "$acq_pid" ]; then
         kill -TERM "$acq_pid" 2>/dev/null || true
@@ -37,21 +38,26 @@ run_locked() {
       fi
     }
     trap lock_cleanup EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    trap 'stop_code=129' HUP
+    trap 'stop_code=130' INT
+    trap 'stop_code=143' TERM
 
     exec 9>>"$lock"
     if command -v flock >/dev/null 2>&1; then
-      flock 9 &
+      flock 9 2>/dev/null &
     elif command -v lockf >/dev/null 2>&1; then
-      lockf -s 9 &
+      lockf -s 9 2>/dev/null &
     elif command -v perl >/dev/null 2>&1; then
-      perl -MFcntl=:flock -e 'open my $fh, ">>&=", 9 or die $!; flock $fh, LOCK_EX or die $!' &
+      perl -MFcntl=:flock -e 'open my $fh, ">>&=", 9 or die $!; flock $fh, LOCK_EX or die $!' 2>/dev/null &
     else
       exit 125
     fi
     acq_pid=$!
+    [ -z "$stop_code" ] || exit "$stop_code"
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    [ -z "$stop_code" ] || exit "$stop_code"
     wait "$acq_pid" || exit 1
     acq_pid=
     "$@"

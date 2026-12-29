@@ -542,40 +542,39 @@ test('download.sh waits for a live kernel lock and recovers immediately when the
 })
 
 test('download.sh closes stderr promptly on SIGTERM while waiting on a live lock', async t => {
-  let onServed
-  const served = new Promise(resolve => {
-    onServed = resolve
-  })
-  const origin = await startServer(t, (req, res) => {
-    reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' })(req, res)
-    onServed()
-  })
+  const lockCmd = ['flock', 'lockf', 'perl'].find(name => findCommand(name))
+  const lockBin = lockCmd && findCommand(lockCmd)
+  const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
   const dir = createTempDir(t)
   writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
 
   const lockPath = join(dir, '.lock')
   const readyPath = join(dir, 'lock-held')
   const holder = holdKernelLock(t, lockPath, readyPath)
-  if (!holder) {
+  if (!holder || !lockBin) {
     t.pass('no kernel lock utility (flock, lockf, perl) available in this environment')
     return
   }
+
+  const stubDir = createTempDir(t)
+  const waitingMarker = join(dir, 'lock-waiting')
+  const env = stubCommand(stubDir, lockCmd, `touch '${waitingMarker}'\nexec '${lockBin}' "$@"`)
 
   let child
   try {
     await waitForFile(readyPath)
     const downloadPromise = runDownload(dir, {
+      env,
       onSpawn: spawned => {
         child = spawned
       }
     })
     await Promise.race([
-      served,
+      waitForFile(waitingMarker),
       downloadPromise.then(({ code, stderr }) => {
-        throw new Error(`download.sh exited (${code}) before contacting server: ${stderr}`)
+        throw new Error(`download.sh exited (${code}) before lock acquisition: ${stderr}`)
       })
     ])
-    await new Promise(resolve => setTimeout(resolve, 200))
 
     const signaledAt = Date.now()
     process.kill(child.pid, 'SIGTERM')
