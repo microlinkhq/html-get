@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 3.1.4 (2026-12-29)
+
+
+### Bug Fixes
+
+* **html:** upgrade parse5 to 8 and stop re-parsing rewritten stylesheets ([#360](https://github.com/microlinkhq/html-get/issues/360)) ([cccbc59](https://github.com/microlinkhq/html-get/commit/cccbc591832437e286e6bc56d41d73084747bdc9))
+
 ### 3.1.3 (2026-12-28)
 
 ### 3.1.2 (2026-12-28)
