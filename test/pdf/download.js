@@ -322,7 +322,11 @@ for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
   test(`download.sh removes its staging directory on ${signal}`, async t => {
     const dir = createTempDir(t)
     let child
-    const origin = await startServer(t, () => process.kill(-child.pid, signal))
+    let signaled = false
+    const origin = await startServer(t, () => {
+      signaled = true
+      process.kill(-child.pid, signal)
+    })
     writeFileSync(join(dir, 'urls.txt'), `${origin}hang.pdf\n`)
 
     const { code } = await runDownload(dir, {
@@ -331,10 +335,37 @@ for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
       }
     })
 
+    t.true(signaled)
     t.not(code, 0)
     t.deepEqual(leftovers(dir), [])
   })
 }
+
+test('download.sh stops promptly and cleans staging on a PID-only SIGINT', async t => {
+  const dir = createTempDir(t)
+  let child
+  let signaled = false
+  const origin = await startServer(t, () => {
+    if (!signaled) {
+      signaled = true
+      process.kill(child.pid, 'SIGINT')
+    }
+  })
+  const urls = Array.from({ length: 6 }, (_, index) => `${origin}hang-${index + 1}.pdf`)
+  writeFileSync(join(dir, 'urls.txt'), `${urls.join('\n')}\n`)
+
+  const startedAt = Date.now()
+  const { code } = await runDownload(dir, {
+    onSpawn: spawned => {
+      child = spawned
+    }
+  })
+
+  t.true(signaled)
+  t.is(code, 130)
+  t.true(Date.now() - startedAt < 5000)
+  t.deepEqual(leftovers(dir), [])
+})
 
 const CERTIFICATE_ERROR = [
   'curl: (60) SSL certificate problem: self-signed certificate',
@@ -391,14 +422,25 @@ test('download.sh keeps a PDF that another run saves while it discards a stale f
   t.deepEqual(readFileSync(join(dir, '1.pdf')), SAMPLE_PDF)
 })
 
-test('download.sh leaves a directory named like a fixture alone', async t => {
-  const origin = await startServer(t, forbidden)
+test('download.sh leaves a directory named like a fixture alone on failure and success', async t => {
+  const origin = await startServer(t, (req, res) =>
+    (req.url === '/ok.pdf'
+      ? reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' })
+      : forbidden)(req, res)
+  )
   const dir = createTempDir(t)
   mkdirSync(join(dir, '1.pdf'))
   writeFileSync(join(dir, '1.pdf', 'notes'), 'keep')
-  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
+  mkdirSync(join(dir, '2.pdf'))
+  writeFileSync(join(dir, '2.pdf', 'notes'), 'keep')
+  writeFileSync(join(dir, 'urls.txt'), `${origin}fail.pdf\n${origin}ok.pdf\n`)
 
-  await runDownload(dir)
+  const { code, stderr } = await runDownload(dir)
 
+  t.not(code, 0)
   t.true(existsSync(join(dir, '1.pdf', 'notes')))
+  t.false(existsSync(join(dir, '1.pdf', '1.pdf')))
+  t.true(existsSync(join(dir, '2.pdf', 'notes')))
+  t.false(existsSync(join(dir, '2.pdf', '2.pdf')))
+  t.regex(stderr, /skip 2\.pdf \(destination is a directory\)/)
 })
