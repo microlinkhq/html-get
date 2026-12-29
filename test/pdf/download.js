@@ -345,7 +345,11 @@ const CERTIFICATE_ERROR = [
 
 for (const [name, printed, reported] of [
   ['the curl error over the advice after it', CERTIFICATE_ERROR, CERTIFICATE_ERROR[0]],
-  ['the last line when curl prints no error', ['loading', 'curl: not found'], 'curl: not found'],
+  [
+    'the last line when curl prints no error',
+    ['loading', 'Segmentation fault'],
+    'Segmentation fault'
+  ],
   ['the shell error when curl cannot start', ['sh: 1: curl: not found'], 'sh: 1: curl: not found']
 ]) {
   test(`download.sh reports ${name}`, async t => {
