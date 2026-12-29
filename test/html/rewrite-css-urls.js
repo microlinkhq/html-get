@@ -354,3 +354,60 @@ test('leave a relative css url when rewriteUrls is omitted', t => {
   t.false(output.includes('https://kikobeats.com/b.png'))
   t.false(output.includes('https://kikobeats.com/c.png'))
 })
+
+test('a rewritten stylesheet is not parsed as html again', t => {
+  const stray = '\udc00\udc00'
+  const output = rewriteStylesheet(`a{b:url(/i.png)}${stray}`)
+
+  t.is(output, `a{b:url(https://example.com/i.png)}${stray}`)
+})
+
+test('rewriting an svg style keeps its elements and escaped text', t => {
+  const output = rewriteBody(
+    '<svg><style>a{b:url(/i.png)}<g></g>c{d:url("/j.png?x=1&amp;y=2")}&lt;e/&gt;</style></svg>'
+  )
+
+  t.true(
+    output.includes(
+      '<svg><style>a{b:url(https://example.com/i.png)}c{d:url("https://example.com/j.png?x=1&amp;y=2")}&lt;e/&gt;<g></g></style></svg>'
+    )
+  )
+})
+
+test('an svg stylesheet split into several text nodes is read as one', t => {
+  const output = rewriteBody(
+    '<svg><style>a{b:url(<!--x-->/i.png)}/*<g></g>url(/j.png)*/</style></svg>'
+  )
+
+  t.true(
+    output.includes(
+      '<svg><style>a{b:url(https://example.com/i.png)}/*url(/j.png)*/<!--x--><g></g></style></svg>'
+    )
+  )
+})
+
+test('an svg style without a css url to rewrite is kept as written', t => {
+  const body = '<svg><style>a{}<g></g>b{}</style></svg>'
+
+  t.true(rewriteBody(body).includes(body))
+})
+
+test('a css url in a comment or a child element of an svg style is kept', t => {
+  const body = '<svg><style><!--url(/c.png)--><g>url(/g.png)</g></style></svg>'
+
+  t.true(rewriteBody(body).includes(body))
+})
+
+test('a tag split across svg style text nodes stays escaped once joined', t => {
+  for (const namespace of ['svg', 'math']) {
+    const output = rewriteBody(
+      `<${namespace}><style>&lt;<!---->img src=x>url(/i.png)</style></${namespace}>`
+    )
+
+    t.true(
+      output.includes(
+        `<${namespace}><style>&lt;img src=x&gt;url(https://example.com/i.png)<!----></style></${namespace}>`
+      )
+    )
+  }
+})

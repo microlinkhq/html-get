@@ -41,3 +41,25 @@ test('do not use the fragment as fallback title', t => {
   t.is(title('https://kikobeats.com/page#/route/section'), 'page')
   t.is(title('https://kikobeats.com/#hello'), 'kikobeats.com')
 })
+
+test('a stray surrogate in appended markup becomes a replacement character', t => {
+  const stray = '\udc00\udc00\ud83d\ude00'
+  const clean = '\ufffd\ufffd\ud83d\ude00'
+  const $ = createHtml({
+    url: 'https://kikobeats.com',
+    html: EMPTY_HTML,
+    headers: {},
+    pdfMeta: { title: stray },
+    styles: `a{content:"${stray}"}`,
+    scripts: `"script ${stray}"`,
+    modules: `"module ${stray}"`,
+    hide: `.hide-${stray}`,
+    remove: `.remove-${stray}`
+  })
+  const output = $.html()
+
+  t.is($('title').text(), clean)
+  for (const markup of ['a{content:"', '"script ', '"module ', '.hide-', '.remove-']) {
+    t.true(output.includes(`${markup}${clean}`), markup)
+  }
+})
