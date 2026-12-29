@@ -1,6 +1,7 @@
 'use strict'
 
 const { createGzip, gzipSync } = require('zlib')
+const { load } = require('cheerio')
 const { runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
@@ -63,7 +64,7 @@ test.serial('a file whose content-length is over the limit is not read', async t
 
   t.is(stats.mode, 'fetch')
   t.is(statusCode, 200)
-  t.is(partial, undefined)
+  t.true(partial)
   t.is(headers['content-type'], 'video/mp4')
   t.is(Number(headers['content-length']), FILE_SIZE)
   t.is(answeredUrl, String(await url))
@@ -88,18 +89,6 @@ for (const encoding of ['identity', 'Identity']) {
 }
 
 test.serial(
-  'an html page whose content-length is over the limit answers no partial html',
-  async t => {
-    const { url } = runFileServer(t, { contentType: 'text/html; charset=utf-8' })
-
-    const { statusCode, partial } = await fetchWithLimit(await url)
-
-    t.is(statusCode, 200)
-    t.is(partial, undefined)
-  }
-)
-
-test.serial(
   'an html page over the limit in an unknown charset answers an empty document',
   async t => {
     const { url } = runFileServer(t, {
@@ -110,9 +99,33 @@ test.serial(
     const { statusCode, partial } = await fetchWithLimit(await url)
 
     t.is(statusCode, 200)
-    t.is(partial, undefined)
+    t.true(partial)
   }
 )
+
+const refusedCases = [
+  { contentType: 'application/xml', withLength: true },
+  { contentType: 'application/xml', withLength: false },
+  { contentType: 'application/json', withLength: true },
+  { contentType: 'application/json', withLength: false },
+  { contentType: 'text/html; charset=utf-8', withLength: true }
+]
+
+for (const { contentType, withLength } of refusedCases) {
+  const length = withLength ? 'with' : 'without'
+  test.serial(
+    `${contentType} over the limit ${length} content-length is partial and empty`,
+    async t => {
+      const { url } = runFileServer(t, { contentType, withLength, size: MAX_BODY_SIZE * 2 })
+
+      const { html, statusCode, partial } = await fetchWithLimit(await url)
+
+      t.is(statusCode, 200)
+      t.true(partial)
+      t.is(load(html)('body').text(), '')
+    }
+  )
+}
 
 test.serial('an html page of exactly the limit is read whole', async t => {
   const head = '<html><head><title>Exact</title></head><body>'
@@ -270,7 +283,7 @@ test.serial(
 test.serial('the fetch prerender runs alongside the browser is limited too', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'video/mp4' })
 
-  const { statusCode, headers, stats } = await getHTML(String(await url), {
+  const { statusCode, headers, stats, partial } = await getHTML(String(await url), {
     prerender: true,
     getBrowserless: async () => failedBrowserless(),
     maxBodySize: MAX_BODY_SIZE
@@ -278,6 +291,7 @@ test.serial('the fetch prerender runs alongside the browser is limited too', asy
 
   t.is(stats.mode, 'fetch')
   t.is(statusCode, 200)
+  t.true(partial)
   t.is(headers['content-type'], 'video/mp4')
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
@@ -285,12 +299,13 @@ test.serial('the fetch prerender runs alongside the browser is limited too', asy
 test.serial('a pdf over the document limit is not read', async t => {
   const { url, sent } = runFileServer(t, { contentType: 'application/pdf' })
 
-  const { statusCode, headers } = await fetchWithLimit(await url, {
+  const { statusCode, headers, partial } = await fetchWithLimit(await url, {
     mutool: false,
     maxDocumentSize: MAX_BODY_SIZE * 2
   })
 
   t.is(statusCode, 200)
+  t.true(partial)
   t.is(headers['content-type'], 'application/pdf')
   t.true(sent.bytes < SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
@@ -378,12 +393,13 @@ test.serial('an office document over the document limit is not read', async t =>
     withLength: false
   })
 
-  const { statusCode } = await fetchWithLimit(new URL('/notes.docx', await url), {
+  const { statusCode, partial } = await fetchWithLimit(new URL('/notes.docx', await url), {
     pandoc: convertedPandoc,
     maxDocumentSize: MAX_BODY_SIZE * 2
   })
 
   t.is(statusCode, 200)
+  t.true(partial)
   t.true(sent.bytes < MAX_BODY_SIZE * 2 + SOCKET_SLACK, `server sent ${sent.bytes} bytes`)
 })
 
