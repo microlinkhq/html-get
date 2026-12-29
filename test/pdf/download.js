@@ -271,6 +271,7 @@ test('download.sh handles empty and missing urls.txt and exits non-zero when all
   t.false(existsSync(join(failDir, '1.pdf')))
   t.false(existsSync(join(failDir, '2.pdf')))
   t.regex(failResult.stderr, /Ready 0\/2 PDFs \(2 missing\)/)
+  t.notRegex(failResult.stderr, /^head:/m)
 })
 
 const leftovers = dir => readdirSync(dir).filter(name => name.startsWith('.download.'))

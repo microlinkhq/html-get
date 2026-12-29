@@ -2,7 +2,7 @@
 set -eu
 
 is_pdf() {
-  [ -f "$1" ] && head -c 1024 -- "$1" | LC_ALL=C grep -aFq '%PDF'
+  [ -f "$1" ] && head -c 1024 -- "$1" | LC_ALL=C grep -Fq '%PDF'
 }
 
 fetch() {
