@@ -395,12 +395,13 @@ for (const [name, printed, reported] of [
   })
 }
 
-test('a staging directory left by a killed download stays out of git', t => {
-  const { status } = spawnSync('git', ['check-ignore', '-q', '.download.abc123/urls'], {
-    cwd: dirname(DOWNLOAD_SCRIPT)
-  })
-
-  t.is(status, 0)
+test('a staging directory and lock file stay out of git', t => {
+  for (const path of ['.download.abc123/urls', '.lock']) {
+    const { status } = spawnSync('git', ['check-ignore', '-q', path], {
+      cwd: dirname(DOWNLOAD_SCRIPT)
+    })
+    t.is(status, 0, path)
+  }
 })
 
 test('download.sh keeps a PDF that another run saves while it discards a stale file', async t => {
@@ -445,8 +446,6 @@ test('download.sh leaves a directory named like a fixture alone on failure and s
   t.regex(stderr, /skip 2\.pdf \(destination is a directory\)/)
 })
 
-const LN_BIN = spawnSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).stdout.trim()
-
 const waitForFile = async filePath => {
   const deadline = Date.now() + 5000
   while (!existsSync(filePath)) {
@@ -455,107 +454,48 @@ const waitForFile = async filePath => {
   }
 }
 
-test('download.sh recovers an abandoned fixture lock without taking a live worker lock', async t => {
-  const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
+const holdKernelLock = (t, lockPath, readyPath) => {
+  const hasFlock = spawnSync('sh', ['-c', 'command -v flock']).status === 0
+  const cmd = hasFlock ? 'flock' : 'lockf'
+  const args = hasFlock
+    ? [lockPath, 'sh', '-c', `touch '${readyPath}'; sleep 30`]
+    : ['-k', '-s', lockPath, 'sh', '-c', `touch '${readyPath}'; sleep 30`]
+  const holder = spawn(cmd, args, { detached: true, stdio: 'ignore' })
+  t.teardown(() => {
+    try {
+      process.kill(-holder.pid, 'SIGKILL')
+    } catch (_) {}
+  })
+  return holder
+}
+
+test('download.sh waits for a live kernel lock and recovers immediately when the holder is SIGKILLed', async t => {
+  let onServed
+  const served = new Promise(resolve => {
+    onServed = resolve
+  })
+  const origin = await startServer(t, (req, res) => {
+    reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' })(req, res)
+    onServed()
+  })
   const dir = createTempDir(t)
   writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
 
-  const deadPid = spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim()
-  writeFileSync(join(dir, '.download.lock.1'), `${deadPid}\n`)
+  const lockPath = join(dir, '.lock')
+  const readyPath = join(dir, 'lock-held')
+  const holder = holdKernelLock(t, lockPath, readyPath)
+  await waitForFile(readyPath)
 
-  const recovered = await runDownload(dir)
-  t.is(recovered.code, 0, recovered.stderr)
-  t.true(isPdfFile(join(dir, '1.pdf')))
-  t.false(existsSync(join(dir, '.download.lock.1')))
-
-  rmSync(join(dir, '1.pdf'))
-  const liveLock = join(dir, '.download.lock.1')
-  const sawAttempt = join(dir, 'saw-lock-attempt')
-  const stubDir = createTempDir(t)
-  const env = stubCommand(
-    stubDir,
-    'ln',
-    `if '${LN_BIN}' "$@"; then exit 0; fi\ntouch '${sawAttempt}'\nexit 1`
-  )
-  writeFileSync(liveLock, `${process.pid}\n`)
-
-  const waitPromise = runDownload(dir, { env })
-  await waitForFile(sawAttempt)
+  const downloadPromise = runDownload(dir)
+  await served
   await new Promise(resolve => setTimeout(resolve, 200))
 
-  const lockOwnerBeforeRelease = existsSync(liveLock) ? readFileSync(liveLock, 'utf8').trim() : null
-  const promotedBeforeRelease = existsSync(join(dir, '1.pdf'))
-  rmSync(liveLock, { force: true })
+  const promotedWhileLocked = existsSync(join(dir, '1.pdf'))
+  process.kill(-holder.pid, 'SIGKILL')
 
-  const waited = await waitPromise
-  t.is(lockOwnerBeforeRelease, String(process.pid))
-  t.false(promotedBeforeRelease)
-  t.is(waited.code, 0, waited.stderr)
-  t.true(isPdfFile(join(dir, '1.pdf')))
-  t.false(existsSync(liveLock))
-})
-
-test('download.sh recovers an abandoned reclaim link without taking a live reclaimer lock', async t => {
-  const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
-  const dir = createTempDir(t)
-  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
-
-  const deadPid = spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim()
-  const deadReclaimer = spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim()
-  const lockPath = join(dir, '.download.lock.1')
-  const reclaimPath = join(dir, `.download.lock.1.reclaim.${deadPid}`)
-  writeFileSync(lockPath, `${deadPid}\n`)
-  writeFileSync(reclaimPath, `${deadReclaimer}\n`)
-
-  const recovered = await runDownload(dir)
-  t.is(recovered.code, 0, recovered.stderr)
-  t.true(isPdfFile(join(dir, '1.pdf')))
-  t.false(existsSync(lockPath))
-  t.false(existsSync(reclaimPath))
-
-  rmSync(join(dir, '1.pdf'))
-  const sawReclaimAttempt = join(dir, 'saw-reclaim-attempt')
-  const stubDir = createTempDir(t)
-  const env = stubCommand(
-    stubDir,
-    'ln',
-    `if '${LN_BIN}' "$@"; then exit 0; fi\ncase "$3" in *.reclaim.*) touch '${sawReclaimAttempt}' ;; esac\nexit 1`
-  )
-  writeFileSync(lockPath, `${deadPid}\n`)
-  writeFileSync(reclaimPath, `${process.pid}\n`)
-
-  const waitPromise = runDownload(dir, { env })
-  await waitForFile(sawReclaimAttempt)
-  await new Promise(resolve => setTimeout(resolve, 200))
-
-  const reclaimerBeforeRelease = existsSync(reclaimPath)
-    ? readFileSync(reclaimPath, 'utf8').trim()
-    : null
-  const promotedBeforeRelease = existsSync(join(dir, '1.pdf'))
-  rmSync(reclaimPath, { force: true })
-
-  const waited = await waitPromise
-  t.is(reclaimerBeforeRelease, String(process.pid))
-  t.false(promotedBeforeRelease)
-  t.is(waited.code, 0, waited.stderr)
-  t.true(isPdfFile(join(dir, '1.pdf')))
-  t.false(existsSync(lockPath))
-  t.false(existsSync(reclaimPath))
-})
-
-test('download.sh cleans up its fixture lock if interrupted right after acquisition', async t => {
-  const origin = await startServer(t, reply(200, SAMPLE_PDF, { 'content-type': 'application/pdf' }))
-  const dir = createTempDir(t)
-  const stubDir = createTempDir(t)
-  const env = stubCommand(stubDir, 'ln', `'${LN_BIN}' "$@"\nkill -TERM "$PPID"`)
-  writeFileSync(join(dir, 'urls.txt'), `${origin}paper.pdf\n`)
-
-  const interrupted = await runDownload(dir, { env })
-  t.not(interrupted.code, 0)
-  t.false(existsSync(join(dir, '.download.lock.1')))
-
-  const retry = await runDownload(dir)
-  t.is(retry.code, 0, retry.stderr)
+  const { code, stderr } = await downloadPromise
+  t.false(promotedWhileLocked)
+  t.is(code, 0, stderr)
   t.true(isPdfFile(join(dir, '1.pdf')))
 })
 

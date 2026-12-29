@@ -9,66 +9,6 @@ curl_reason() {
   printf '%s\n' "$1" | awk '/curl:/ { curl = $0 } { last = $0 } END { print curl ? curl : last }'
 }
 
-is_pid_alive() {
-  case "$1" in
-    ''|0*|*[!0-9]*) return 1 ;;
-  esac
-  err=$(LC_ALL=C kill -0 "$1" 2>&1) && return 0
-  case "$err" in
-    *[Pp]erm*|*[Oo]wner*|*EPERM*) return 0 ;;
-  esac
-  return 1
-}
-
-release_owned_file() {
-  [ -n "$1" ] || return 0
-  if [ "$(cat "$1" 2>/dev/null || true)" = "$$" ]; then
-    rm -f -- "$1"
-  fi
-}
-
-with_fixture_lock() {
-  lock="$1/.download.lock.$2"
-  owner_file=$3
-  shift 3
-  waited=0
-  lock_file=$lock
-
-  while ! ln -- "$owner_file" "$lock" 2>/dev/null; do
-    waited=$((waited + 1))
-    if [ "$waited" -gt 50 ]; then
-      lock_file=
-      return 1
-    fi
-    owner=$(cat "$lock" 2>/dev/null || true)
-    if [ -n "$owner" ] && ! is_pid_alive "$owner"; then
-      reclaim="$lock.reclaim.$owner"
-      reclaim_file=$reclaim
-      if ln -- "$owner_file" "$reclaim" 2>/dev/null; then
-        if [ "$(cat "$lock" 2>/dev/null || true)" = "$owner" ] && ! is_pid_alive "$owner"; then
-          rm -f -- "$lock"
-        fi
-        release_owned_file "$reclaim_file"
-        reclaim_file=
-        continue
-      fi
-      reclaim_file=
-      reclaimer=$(cat "$reclaim" 2>/dev/null || true)
-      if [ -n "$reclaimer" ] && ! is_pid_alive "$reclaimer"; then
-        rm -f -- "$reclaim"
-        continue
-      fi
-    fi
-    sleep 0.1
-  done
-
-  rc=0
-  "$@" || rc=$?
-  release_owned_file "$lock_file"
-  lock_file=
-  return "$rc"
-}
-
 promote_pdf() {
   [ ! -d "$2" ] || return 1
   mv -f -- "$1" "$2"
@@ -84,6 +24,25 @@ check_or_discard() {
   return 1
 }
 
+run_locked() {
+  lock=$1
+  shift
+  if command -v flock >/dev/null 2>&1; then
+    flock "$lock" sh "$0" "$@" &
+  elif command -v lockf >/dev/null 2>&1; then
+    lockf -k -s "$lock" sh "$0" "$@" &
+  else
+    sh "$0" "$@" &
+  fi
+  child_pid=$!
+  if wait "$child_pid"; then
+    child_pid=
+    return 0
+  fi
+  child_pid=
+  return 1
+}
+
 fetch() {
   dir=$1
   tmp_dir=$2
@@ -91,23 +50,17 @@ fetch() {
   url=$4
   out="$dir/$id.pdf"
   tmp="$tmp_dir/$id.pdf"
+  lock="$dir/.lock"
   pid_file="$tmp_dir/pid.$$"
-  owner_file="$tmp_dir/owner.$$"
-  curl_pid=
-  lock_file=
-  reclaim_file=
+  child_pid=
 
   worker_cleanup() {
-    if [ -n "$curl_pid" ]; then
-      kill -TERM "$curl_pid" 2>/dev/null || true
-      wait "$curl_pid" 2>/dev/null || true
-      curl_pid=
+    if [ -n "$child_pid" ]; then
+      kill -TERM "$child_pid" 2>/dev/null || true
+      wait "$child_pid" 2>/dev/null || true
+      child_pid=
     fi
-    release_owned_file "$reclaim_file"
-    reclaim_file=
-    release_owned_file "$lock_file"
-    lock_file=
-    rm -f -- "$owner_file" "$pid_file"
+    rm -f -- "$pid_file"
   }
   trap worker_cleanup EXIT
   trap 'exit 129' HUP
@@ -116,16 +69,15 @@ fetch() {
 
   printf '%s\n' "$$" > "$pid_file"
   [ ! -e "$tmp_dir/stop" ] || exit 143
-  printf '%s\n' "$$" > "$owner_file"
 
   curl -fsSL --globoff --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 1 --retry-all-errors -o "$tmp" -- "$url" 2>"$tmp.err" &
-  curl_pid=$!
-  if wait "$curl_pid"; then
-    curl_pid=
+  child_pid=$!
+  if wait "$child_pid"; then
+    child_pid=
     if [ -d "$out" ]; then
       reason='destination is a directory'
     elif is_pdf "$tmp"; then
-      if with_fixture_lock "$dir" "$id" "$owner_file" promote_pdf "$tmp" "$out"; then
+      if run_locked "$lock" --promote "$tmp" "$out"; then
         return
       fi
       if [ -d "$out" ]; then
@@ -137,23 +89,35 @@ fetch() {
       reason='not a PDF'
     fi
   else
-    curl_pid=
+    child_pid=
     error=$(cat "$tmp.err" 2>/dev/null || true)
     reason="download failed; $(curl_reason "$error")"
   fi
 
-  if is_pdf "$out" || with_fixture_lock "$dir" "$id" "$owner_file" check_or_discard "$out"; then
+  if is_pdf "$out" || run_locked "$lock" --discard "$out"; then
     printf 'keep %s.pdf (cached; %s): %s\n' "$id" "$reason" "$url" >&2
   else
     printf 'skip %s.pdf (%s): %s\n' "$id" "$reason" "$url" >&2
   fi
 }
 
-if [ "${1:-}" = --fetch ]; then
-  shift
-  fetch "$@"
-  exit
-fi
+case "${1:-}" in
+  --fetch)
+    shift
+    fetch "$@"
+    exit
+    ;;
+  --promote)
+    shift
+    promote_pdf "$@"
+    exit
+    ;;
+  --discard)
+    shift
+    check_or_discard "$@"
+    exit
+    ;;
+esac
 
 DIR_ARG="${1:-$(dirname -- "$0")}"
 if [ ! -d "$DIR_ARG" ]; then
