@@ -24,24 +24,36 @@ check_or_discard() {
   return 1
 }
 
-acquire_lock_fd9() {
-  if command -v flock >/dev/null 2>&1; then
-    flock 9
-  elif command -v lockf >/dev/null 2>&1; then
-    lockf -s 9
-  elif command -v perl >/dev/null 2>&1; then
-    perl -MFcntl=:flock -e 'open my $fh, ">>&=", 9 or die $!; flock $fh, LOCK_EX or die $!'
-  else
-    return 1
-  fi
-}
-
 run_locked() {
   lock=$1
   shift
   (
+    acq_pid=
+    lock_cleanup() {
+      if [ -n "$acq_pid" ]; then
+        kill -TERM "$acq_pid" 2>/dev/null || true
+        wait "$acq_pid" 2>/dev/null || true
+        acq_pid=
+      fi
+    }
+    trap lock_cleanup EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
     exec 9>>"$lock"
-    acquire_lock_fd9 || exit 125
+    if command -v flock >/dev/null 2>&1; then
+      flock 9 &
+    elif command -v lockf >/dev/null 2>&1; then
+      lockf -s 9 &
+    elif command -v perl >/dev/null 2>&1; then
+      perl -MFcntl=:flock -e 'open my $fh, ">>&=", 9 or die $!; flock $fh, LOCK_EX or die $!' &
+    else
+      exit 125
+    fi
+    acq_pid=$!
+    wait "$acq_pid" || exit 1
+    acq_pid=
     "$@"
   ) &
   child_pid=$!
