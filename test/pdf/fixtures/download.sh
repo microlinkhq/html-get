@@ -5,6 +5,10 @@ is_pdf() {
   [ -f "$1" ] && head -c 1024 -- "$1" | LC_ALL=C grep -Fq '%PDF'
 }
 
+curl_reason() {
+  printf '%s\n' "$1" | awk '/^curl:/ { curl = $0 } { last = $0 } END { print curl ? curl : last }'
+}
+
 fetch() {
   out="$1/$3.pdf"
   tmp="$2/$3.pdf"
@@ -16,7 +20,7 @@ fetch() {
     fi
     reason='not a PDF'
   else
-    reason="download failed; $(printf '%s\n' "$error" | tail -n 1)"
+    reason="download failed; $(curl_reason "$error")"
   fi
 
   if is_pdf "$out"; then

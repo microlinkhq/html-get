@@ -12,7 +12,7 @@ const {
 const { createServer } = require('http')
 const { tmpdir } = require('os')
 const { dirname, join, resolve: resolvePath } = require('path')
-const { spawn } = require('child_process')
+const { spawn, spawnSync } = require('child_process')
 const { default: listen } = require('async-listen')
 const test = require('ava').default
 
@@ -378,3 +378,37 @@ for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
     t.deepEqual(leftovers(dir), [])
   })
 }
+
+const CERTIFICATE_ERROR = [
+  'curl: (60) SSL certificate problem: self-signed certificate',
+  'More details here: https://curl.se/docs/sslcerts.html',
+  '',
+  'how to fix it, please visit the web page mentioned above.'
+]
+
+for (const [name, printed, reported] of [
+  ['the curl error over the advice after it', CERTIFICATE_ERROR, CERTIFICATE_ERROR[0]],
+  ['the last line when curl prints no error', ['loading', 'curl: not found'], 'curl: not found'],
+  ['the shell error when curl cannot start', ['sh: 1: curl: not found'], 'sh: 1: curl: not found']
+]) {
+  test(`download.sh reports ${name}`, async t => {
+    const dir = createTempDir(t)
+    const stub = `#!/bin/sh\nprintf '%s\\n' ${printed
+      .map(line => `'${line}'`)
+      .join(' ')} >&2\nexit 60\n`
+    writeFileSync(join(dir, 'curl'), stub, { mode: 0o755 })
+    writeFileSync(join(dir, 'urls.txt'), 'https://example.com/paper.pdf\n')
+
+    const { stderr } = await runDownload(dir, { env: { PATH: `${dir}:${process.env.PATH}` } })
+
+    t.true(stderr.includes(`skip 1.pdf (download failed; ${reported}): https://example.com/`))
+  })
+}
+
+test('a staging directory left by a killed download stays out of git', t => {
+  const { status } = spawnSync('git', ['check-ignore', '-q', '.download.abc123/urls'], {
+    cwd: dirname(DOWNLOAD_SCRIPT)
+  })
+
+  t.is(status, 0)
+})
