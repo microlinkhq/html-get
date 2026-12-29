@@ -1,5 +1,11 @@
 'use strict'
 
+const { closeSync, existsSync, openSync, readFileSync, readSync } = require('fs')
+const { resolve } = require('path')
+
+const { isPdf } = require('../..')
+
+const PDF_HEAD = 1024
 const PAGE_WIDTH = 612
 const PAGE_HEIGHT = 792
 const TOP_MARGIN = 72
@@ -97,4 +103,32 @@ const createPdf = (lines, { info = {}, images = [] } = {}) => {
   return Buffer.from(pdf, 'latin1')
 }
 
-module.exports = { createPdf }
+const isPdfFile = filePath => {
+  let fd
+  try {
+    fd = openSync(filePath, 'r')
+    const head = Buffer.alloc(PDF_HEAD)
+    const bytesRead = readSync(fd, head, 0, PDF_HEAD, 0)
+    return isPdf(head.subarray(0, bytesRead))
+  } catch (_) {
+    return false
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+const loadFixtures = dir => {
+  const urlsPath = resolve(dir, 'urls.txt')
+  if (!existsSync(urlsPath)) return []
+  const urls = readFileSync(urlsPath, 'utf8')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+
+  return urls.map((url, index) => {
+    const filePath = resolve(dir, `${index + 1}.pdf`)
+    return { url, filePath, ready: isPdfFile(filePath) }
+  })
+}
+
+module.exports = { createPdf, isPdfFile, loadFixtures }

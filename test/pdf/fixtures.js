@@ -1,20 +1,13 @@
 'use strict'
 
-const { existsSync, readFileSync } = require('fs')
 const { readFile } = require('fs/promises')
 const { resolve } = require('path')
 const test = require('ava').default
 
+const { loadFixtures } = require('./helpers')
 const { scrapePdf } = require('./scrape')
 
 const FIXTURES = resolve(__dirname, 'fixtures')
-const skipReason = existsSync(resolve(FIXTURES, '1.pdf'))
-  ? null
-  : 'PDF fixtures missing; run test/pdf/fixtures/download.sh'
-
-const urls = existsSync(resolve(FIXTURES, 'urls.txt'))
-  ? readFileSync(resolve(FIXTURES, 'urls.txt'), 'utf8').trim().split('\n')
-  : []
 
 const summarize = metadata => {
   const compact = value =>
@@ -28,12 +21,11 @@ const summarize = metadata => {
   }
 }
 
-const run = skipReason ? test.skip : test
+for (const { url, filePath, ready } of loadFixtures(FIXTURES)) {
+  const run = ready ? test : test.skip
 
-for (const url of urls) {
   run(url, async t => {
-    const index = urls.indexOf(url)
-    const pdf = await readFile(resolve(FIXTURES, `${index + 1}.pdf`))
+    const pdf = await readFile(filePath)
     t.snapshot(summarize(await scrapePdf(pdf, url)))
   })
 }
