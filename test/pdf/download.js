@@ -234,6 +234,7 @@ test('download.sh saves real PDFs, skips HTML/errors/truncated, cleans stale HTM
   t.false(existsSync(join(dir, '9.pdf')))
   t.deepEqual(readFileSync(join(dir, '8.pdf')), SAMPLE_PDF)
   t.regex(stderr, /keep 8\.pdf \(cached; not a PDF\)/)
+  t.notRegex(stderr, /(keep|skip) 2\.pdf/)
   t.regex(stderr, /Ready 4\/9 PDFs \(5 missing\)/)
 
   t.deepEqual(
@@ -252,6 +253,10 @@ test('download.sh handles empty and missing urls.txt and exits non-zero when all
     res.writeHead(403)
     res.end('Forbidden')
   })
+
+  const absentResult = await runDownload(join(createTempDir(t), 'absent'))
+  t.not(absentResult.code, 0)
+  t.regex(absentResult.stderr, /^directory not found: .*absent$/m)
 
   const missingDir = createTempDir(t)
   const missingResult = await runDownload(missingDir)
