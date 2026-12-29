@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 3.1.5 (2026-12-29)
+
+
+### Bug Fixes
+
+* **body:** mark a size refusal partial for every content type ([#362](https://github.com/microlinkhq/html-get/issues/362)) ([5cf4f51](https://github.com/microlinkhq/html-get/commit/5cf4f513051a9c86cb0a98eb09623a997d2f9477))
+
 ### 3.1.4 (2026-12-29)
 
 
