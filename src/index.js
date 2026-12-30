@@ -22,7 +22,7 @@ const pageRequest = require('./page-request')
 const { firstImage } = require('./pdf/first-image')
 const autoDomains = require('./auto-domains')
 const addHtml = require('./html')
-const markHidden = require('./mark-hidden')
+const readMarkedPage = require('./mark-hidden')
 
 const REQ_TIMEOUT = 8000
 
@@ -298,11 +298,11 @@ const prerender = PCancelable.fn(
         async (page, response) => {
           if (!response) throw new AbortError('empty response')
 
-          await markHidden(page)
+          const { html } = await readMarkedPage(page)
 
           return {
             headers: response.headers(),
-            html: await page.content(),
+            html,
             mode: 'prerender',
             url: response.url(),
             statusCode: response.status(),
