@@ -33,6 +33,11 @@ const abortTypes: string[] = getHTML.ABORT_TYPES
 const html: string = await getHTML.pdfToHtml(new Uint8Array(), 'https://example.com/a.pdf')
 const extracted: PdfMeta = await getHTML.extractPdf({ url: 'https://example.com/a.pdf', pdf: new Uint8Array() })
 
+const { signal } = new AbortController()
+await getHTML.extractPdf({ url: 'https://example.com/a.pdf', pdf: new Uint8Array(), signal })
+await getHTML.extractPdfSafe(new Uint8Array(), 'https://example.com/a.pdf', { signal })
+await getHTML.pdfToHtml(new Uint8Array(), 'https://example.com/a.pdf', { signal })
+
 console.log(status, mode, shadowDOM, partial, errorHtml, title, meta, pandoc, mutool, paths, flags, numbers, abortTypes, html, extracted)
 
 type HasDefault = 'default' extends keyof typeof getHTML ? true : false

@@ -178,13 +178,14 @@ declare namespace htmlGet {
     url: string
     pdf: ArrayBuffer | ArrayBufferView
     maxPages?: number
+    signal?: AbortSignal
   }): Promise<PdfMeta>
 
   /** `extractPdf` that returns undefined on a non-PDF or a parse error. */
   function extractPdfSafe(
     input: ArrayBuffer | ArrayBufferView,
     url: string,
-    opts?: { maxPages?: number }
+    opts?: { maxPages?: number; signal?: AbortSignal }
   ): Promise<PdfMeta | undefined>
 
   /** `true` when the bytes start with `%PDF` (junk before the header is allowed). */
@@ -197,7 +198,7 @@ declare namespace htmlGet {
   function pdfToHtml(
     input: ArrayBuffer | ArrayBufferView,
     url: string,
-    opts?: { maxPages?: number }
+    opts?: { maxPages?: number; signal?: AbortSignal }
   ): Promise<string>
 }
 

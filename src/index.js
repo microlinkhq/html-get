@@ -148,7 +148,7 @@ const fetch = PCancelable.fn(
         // response is mislabeled as application/pdf
         if (!convertOffice && contentType === 'application/pdf') {
           allowDocumentTime()
-          pdfMeta = await extractSafe(res.body, res.url)
+          pdfMeta = await extractSafe(res.body, res.url, { signal: conversion.signal })
           if (!mutool) return ''
           const file = temporalFile(url, 'pdf')
           await writeFile(file.path, res.body)

@@ -10,7 +10,10 @@ const { publisherFromLine, publisherFromUrl, isVenue } = require('../../src/pdf/
 const { readEmbedded, toDate } = require('../../src/pdf/embedded')
 const { nameCount, toAuthor } = require('../../src/pdf/author')
 const { getLang } = require('../../src/pdf/lang')
-const { getMedia } = require('../../src/pdf/media')
+const { getMedia, MAX_PIXELS } = require('../../src/pdf/media')
+const { readDocument } = require('../../src/pdf/document')
+const { firstImage, PIECE_LENGTH } = require('../../src/pdf/first-image')
+const { createPdf } = require('./helpers')
 
 const line = (index, size, text) => ({
   index,
@@ -231,4 +234,62 @@ test('a black image that is not a stencil is an image', t => {
     t.true(image.startsWith('data:image/png;base64,'), name)
     t.is(logo, image, name)
   }
+})
+
+test('an image over the size limit is not decoded', async t => {
+  const color = [200, 30, 60]
+  const side = Math.sqrt(MAX_PIXELS)
+  const pdf = createPdf([{ text: 'A scanned page', size: 14 }], {
+    images: [
+      { width: side + 1, height: side, color },
+      { width: side, height: side, color },
+      { width: SIDE, height: SIDE, color }
+    ]
+  })
+
+  const { images } = await readDocument(Uint8Array.from(pdf))
+
+  t.deepEqual(
+    images.map(({ width, height }) => [width, height]),
+    [
+      [side, side],
+      [SIDE, SIDE]
+    ]
+  )
+})
+
+const readImage = image =>
+  firstImage('paper.pdf', {
+    mutool: async () => ({ stdout: `<div id="page1"><img src="${image}"></div>` }),
+    convertOpts: () => ({}),
+    signal: new AbortController().signal
+  })
+
+const countTurns = async run => {
+  let turns = 0
+  let next = setImmediate(function count () {
+    turns++
+    next = setImmediate(count)
+  })
+  const result = await run()
+  clearImmediate(next)
+  return { result, turns }
+}
+
+test('a large image mutool wraps in lines is joined over several turns', async t => {
+  const line = 'QUJD'.repeat(19)
+  const lines = Math.ceil((PIECE_LENGTH * 2) / line.length)
+  const wrapped = `data:image/png;base64,${`\n${line}`.repeat(lines)}`
+
+  const { result, turns } = await countTurns(() => readImage(wrapped))
+
+  t.true(result === `data:image/png;base64,${line.repeat(lines)}`)
+  t.true(turns >= 2, `${turns} turns`)
+})
+
+test('a small image mutool wraps in lines is joined in the same turn', async t => {
+  const { result, turns } = await countTurns(() => readImage('data:image/png;base64,\nQUJD\n RA=='))
+
+  t.is(result, 'data:image/png;base64,QUJDRA==')
+  t.is(turns, 0)
 })

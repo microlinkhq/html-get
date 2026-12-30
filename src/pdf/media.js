@@ -102,4 +102,4 @@ const getMedia = (images, { url } = {}) => {
   }
 }
 
-module.exports = { favicon, getMedia, toPngDataUri, usable }
+module.exports = { favicon, getMedia, MAX_PIXELS, toPngDataUri, usable }

@@ -2,6 +2,8 @@
 
 const { extractImages, getDocumentProxy } = require('unpdf')
 
+const { MAX_PIXELS } = require('./media')
+
 const SAME_LINE_TOLERANCE = 2
 const MIN_LINE_LENGTH = 2
 const WORD_GAP_RATIO = 0.08
@@ -53,9 +55,10 @@ const pageLines = async (pdf, pageNumber) => {
   return toLines(items).map(line => ({ ...line, pageHeight: height }))
 }
 
-const readDocument = async (buffer, { maxPages = DEFAULT_MAX_PAGES } = {}) => {
-  const pdf = await getDocumentProxy(Uint8Array.from(buffer), {
+const readDocument = async (bytes, { maxPages = DEFAULT_MAX_PAGES } = {}) => {
+  const pdf = await getDocumentProxy(bytes, {
     isEvalSupported: false,
+    maxImageSize: MAX_PIXELS,
     verbosity: 0
   })
 

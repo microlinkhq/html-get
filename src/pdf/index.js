@@ -8,9 +8,8 @@ const { getDate } = require('./date')
 const { getPublisher } = require('./publisher')
 const { getTitle } = require('./title')
 const { getLang } = require('./lang')
-const { getMedia } = require('./media')
 const { headerLines } = require('./layout')
-const { readDocument } = require('./document')
+const { readInWorker } = require('./read-in-worker')
 const { readEmbedded } = require('./embedded')
 const { comparable, isInvertedName } = require('./text')
 
@@ -70,8 +69,8 @@ const withoutContext = (names, context) => {
   return kept.length > 0 ? kept.join(', ') : null
 }
 
-const extract = async ({ url, pdf, maxPages = MAX_PAGES }) => {
-  const document = await readDocument(toBytes(pdf), { maxPages })
+const extract = async ({ url, pdf, maxPages = MAX_PAGES, signal }) => {
+  const document = await readInWorker(toBytes(pdf), { maxPages, signal, url })
   const embedded = readEmbedded(document)
   const rawEmbedded = {
     description: document.info.Subject,
@@ -108,7 +107,7 @@ const extract = async ({ url, pdf, maxPages = MAX_PAGES }) => {
     rawEmbedded
   })
   const lang = getLang(document.text, { url, embedded })
-  const { image, logo } = getMedia(document.images, { url })
+  const { image, logo } = document.media
 
   return {
     title,
