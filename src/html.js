@@ -20,10 +20,7 @@ const has = el => el.length !== 0
 
 const upsert = (el, collection, item) => !has(el) && collection.push(item)
 
-const escapeAttr = value =>
-  String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-
-const toParsedAttr = value =>
+const toParsedText = value =>
   String(value)
     .toWellFormed()
     .replaceAll('\r\n', '\n')
@@ -38,14 +35,14 @@ const appendTag = (target, tag) =>
 const addHead = ({ $, url, headers, pdfMeta = {} }) => {
   const tags = []
   const metaTag = (key, value, attr = 'name') =>
-    $('<meta>').attr({ [attr]: key, content: toParsedAttr(value) })
+    $('<meta>').attr({ [attr]: key, content: toParsedText(value) })
   const charset = getCharset(headers)
   const { domain } = parseUrl(url)
   const head = $('head')
   const title = pdfMeta.title || path.basename(url.split('#')[0])
   const siteName = pdfMeta.publisher || domain
 
-  upsert(head.find('title'), tags, `<title>${escapeAttr(title)}</title>`)
+  upsert(head.find('title'), tags, $('<title>').text(toParsedText(title)))
 
   if (siteName) {
     upsert(

@@ -101,6 +101,15 @@ test.serial('aborting the signal ends the thread before it answers', async t => 
   t.is(workers[0].answers, 0)
 })
 
+test.serial('a signal aborted before the read starts no thread', async t => {
+  workers.length = 0
+
+  await t.throwsAsync(extractPdf({ url: URL, pdf: PAPER, signal: AbortSignal.abort() }), {
+    name: 'AbortError'
+  })
+  t.is(workers.length, 0)
+})
+
 test.serial('canceling getHTML ends the thread before it answers', async t => {
   const url = await runServer(t, (_, res) => {
     res.setHeader('content-type', 'application/pdf')

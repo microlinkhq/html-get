@@ -99,7 +99,17 @@ const parsedLength = build => {
 }
 
 test('the value of a pdf meta tag is never parsed as html', t => {
-  const keys = ['author', 'authors', 'description', 'publisher', 'date', 'image', 'logo', 'lang']
+  const keys = [
+    'title',
+    'author',
+    'authors',
+    'description',
+    'publisher',
+    'date',
+    'image',
+    'logo',
+    'lang'
+  ]
   const pdfMeta = size => Object.fromEntries(keys.map(key => [key, 'a'.repeat(size)]))
   const short = parsedLength(() => pdfPage(pdfMeta(1)))
 
@@ -110,19 +120,19 @@ test('the value of a pdf meta tag is never parsed as html', t => {
   )
 })
 
-test('a pdf meta tag holds the value an html parser would read', t => {
+test('a pdf title and meta tag hold the value an html parser would read', t => {
   const description = 'a & b &amp; "c" <d> \r\n e \r f \0 g \udc00'
-  const head = pdfPage({ title: 'Paper', description, image: 'data:image/png;base64,AA==' })(
-    'head'
-  ).html()
+  const title = 'P & "Q" </title> \r\n \0 \udc00'
+  const head = pdfPage({ title, description, image: 'data:image/png;base64,AA==' })('head').html()
+  const parsedTitle = 'P &amp; "Q" &lt;/title&gt; \n \ufffd \ufffd'
   const content = 'a &amp; b &amp;amp; &quot;c&quot; <d> \n e \n f \ufffd g \ufffd'
 
   t.is(
     head,
-    '<title>Paper</title>' +
+    `<title>${parsedTitle}</title>` +
       '<meta property="og:site_name" content="kikobeats.com">' +
       '<link rel="canonical" href="https://kikobeats.com/paper.pdf">' +
-      '<meta property="og:title" content="Paper">' +
+      '<meta property="og:title" content="P &amp; &quot;Q&quot; </title> \n \ufffd \ufffd">' +
       `<meta name="description" content="${content}">` +
       `<meta property="og:description" content="${content}">` +
       '<meta property="og:image" content="data:image/png;base64,AA==">'

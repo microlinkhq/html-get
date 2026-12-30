@@ -12,6 +12,7 @@ const exitBeforeAnswer = async worker => {
 }
 
 const readInWorker = async (bytes, { maxPages, signal, url }) => {
+  signal?.throwIfAborted()
   const pdf = bytes.slice()
   const worker = new Worker(WORKER_PATH, {
     workerData: { pdf, maxPages, url: url && String(url) },
