@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 3.1.8 (2026-12-30)
+
+
+### Bug Fixes
+
+* **prerender:** hold the rendered page to maxBodySize ([#364](https://github.com/microlinkhq/html-get/issues/364)) ([8e44e88](https://github.com/microlinkhq/html-get/commit/8e44e88aa7530d21422a10416e623fb0cff8bd5b))
+
 ### 3.1.7 (2026-12-30)
 
 ### 3.1.6 (2026-12-29)
