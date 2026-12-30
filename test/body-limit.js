@@ -2,6 +2,7 @@
 
 const { createGzip, gzipSync } = require('zlib')
 const { load } = require('cheerio')
+const htmlEncode = require('html-encode')
 const { getBrowserContext, runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
@@ -459,7 +460,7 @@ test.serial(
   }
 )
 
-const RENDERED_LIMIT = 64 * 1024
+const RENDERED_LIMIT = MB / 4
 
 const runGrowingPage = async (t, { text, statusCode = 200 }) => {
   const url = await runServer(t, (_, res) => {
@@ -517,13 +518,13 @@ test.serial('a rendered error page over the body limit is not answered', async t
 const FETCHED_PAGE = '<!doctype html><title>fetched</title><body><x-app></x-app></body>'
 const RENDERED_PAGE = '<!doctype html><title>rendered</title><body><x-app>grown</x-app></body>'
 
-const runRenderedPage = async (t, { statusCode = 200, ...opts }) => {
+const runRenderedPage = async (t, { statusCode = 200, get = getHTML, ...opts }) => {
   const url = await runServer(t, (_, res) => {
     res.writeHead(statusCode, { 'content-type': 'text/html; charset=utf-8' })
     res.end(FETCHED_PAGE)
   })
   const renders = { count: 0 }
-  const result = await getHTML(String(url), {
+  const result = await get(String(url), {
     prerender: true,
     getBrowserless: async () => ({
       evaluate: () => async () => {
@@ -584,4 +585,17 @@ test.serial('a rendered 404 over the body limit is not answered with the fetched
   t.true(partial)
   t.is(load(html)('body').text(), '')
   t.false(html.includes('fetched'))
+})
+
+test.serial('getContent holds the rendered page to the body limit too', async t => {
+  const { html, mode, partial } = await runRenderedPage(t, {
+    statusCode: 404,
+    get: (url, opts) =>
+      getHTML.getContent(url, 'prerender', { ...opts, toEncode: htmlEncode('utf-8') }),
+    maxBodySize: Buffer.byteLength(RENDERED_PAGE) - 1
+  })
+
+  t.is(mode, 'prerender')
+  t.is(html, '')
+  t.true(partial)
 })
