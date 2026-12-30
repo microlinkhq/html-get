@@ -269,6 +269,7 @@ const prerender = PCancelable.fn(
       headers,
       maxBodySize,
       maxDocumentSize,
+      onRenderedOverLimit,
       timeout = REQ_TIMEOUT,
       toEncode,
       ...opts
@@ -323,13 +324,20 @@ const prerender = PCancelable.fn(
       )
 
       const payload = await getPayload(url, opts)
-      const isOverLimit = Buffer.byteLength(payload.html) > maxBodySize
+      const isOverLimit =
+        Number.isFinite(maxBodySize) && Buffer.byteLength(payload.html) > maxBodySize
+      if (isOverLimit) onRenderedOverLimit?.()
       // page.content() succeeds on 4xx/5xx challenge pages; only cancel
       // fetch when prerender is actually usable, otherwise keep a 2xx/3xx fetch.
       if (isOverLimit || payload.statusCode >= 400) {
         const { isRejected, ...dataProps } = await fetchRes
         if (!isRejected && dataProps.statusCode < 400) {
-          debug('prerender', { url, state: 'fallback', statusCode: payload.statusCode })
+          debug('prerender', {
+            url,
+            state: 'fallback',
+            statusCode: payload.statusCode,
+            isOverLimit
+          })
           return dataProps
         }
       }
@@ -491,6 +499,7 @@ const getContent = PCancelable.fn(
       maxDocumentSize,
       maxPdfPages,
       mutool,
+      onRenderedOverLimit,
       pandoc,
       puppeteerOpts,
       rewriteUrls,
@@ -521,6 +530,7 @@ const getContent = PCancelable.fn(
           gotOpts,
           maxBodySize,
           maxDocumentSize,
+          onRenderedOverLimit,
           ...puppeteerOpts
         }
 
@@ -586,6 +596,7 @@ module.exports = PCancelable.fn(
     const reqMode = getMode(targetUrl, { prerender })
 
     const duration = timeSpan()
+    let isRenderedOverLimit = false
 
     const promise = getContent(targetUrl, reqMode, {
       documentTimeout,
@@ -597,6 +608,9 @@ module.exports = PCancelable.fn(
       maxDocumentSize,
       maxPdfPages,
       mutool,
+      onRenderedOverLimit: () => {
+        isRenderedOverLimit = true
+      },
       pandoc,
       puppeteerOpts,
       rewriteUrls,
@@ -613,6 +627,7 @@ module.exports = PCancelable.fn(
     if (
       mode === 'fetch' &&
       (reqMode === 'fetch' || retryFailedPrerender) &&
+      !isRenderedOverLimit &&
       !payload.errorHtml &&
       getBrowserless &&
       shadowDOM &&

@@ -513,3 +513,75 @@ test.serial('a rendered error page over the body limit is not answered', async t
   t.false(html.includes('aaaa'))
   t.true(partial)
 })
+
+const FETCHED_PAGE = '<!doctype html><title>fetched</title><body><x-app></x-app></body>'
+const RENDERED_PAGE = '<!doctype html><title>rendered</title><body><x-app>grown</x-app></body>'
+
+const runRenderedPage = async (t, { statusCode = 200, ...opts }) => {
+  const url = await runServer(t, (_, res) => {
+    res.writeHead(statusCode, { 'content-type': 'text/html; charset=utf-8' })
+    res.end(FETCHED_PAGE)
+  })
+  const renders = { count: 0 }
+  const result = await getHTML(String(url), {
+    prerender: true,
+    getBrowserless: async () => ({
+      evaluate: () => async () => {
+        renders.count++
+        return {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+          html: RENDERED_PAGE,
+          mode: 'prerender',
+          url: String(url),
+          statusCode,
+          redirects: []
+        }
+      }
+    }),
+    ...opts
+  })
+  return { ...result, renders }
+}
+
+test.serial('a rendered page of exactly the body limit is answered', async t => {
+  const { html, stats, partial } = await runRenderedPage(t, {
+    maxBodySize: Buffer.byteLength(RENDERED_PAGE)
+  })
+
+  t.is(stats.mode, 'prerender')
+  t.is(partial, undefined)
+  t.true(html.includes('grown'))
+})
+
+for (const limit of [undefined, Infinity, -Infinity, NaN]) {
+  test.serial(`a limit of ${limit} answers the rendered page`, async t => {
+    const { html, stats } = await runRenderedPage(t, { maxBodySize: limit })
+
+    t.is(stats.mode, 'prerender')
+    t.true(html.includes('grown'))
+  })
+}
+
+test.serial('a rendered page over the body limit is not loaded a second time', async t => {
+  const { html, stats, renders } = await runRenderedPage(t, {
+    maxBodySize: Buffer.byteLength(RENDERED_PAGE) - 1
+  })
+
+  t.is(stats.mode, 'fetch')
+  t.true(stats.shadowDOM)
+  t.true(html.includes('<title>fetched</title>'))
+  t.is(renders.count, 1)
+})
+
+test.serial('a rendered 404 over the body limit is not answered with the fetched one', async t => {
+  const { html, stats, statusCode, partial } = await runRenderedPage(t, {
+    statusCode: 404,
+    maxBodySize: Buffer.byteLength(RENDERED_PAGE) - 1
+  })
+
+  t.is(stats.mode, 'prerender')
+  t.is(statusCode, 404)
+  t.true(partial)
+  t.is(load(html)('body').text(), '')
+  t.false(html.includes('fetched'))
+})

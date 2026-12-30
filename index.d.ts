@@ -16,7 +16,7 @@ declare namespace htmlGet {
     statusCode: number | undefined
     /** Redirect history */
     redirects: Array<{ statusCode: number; url: string }>
-    /** Set when an HTML page stopped arriving part way (a timeout or a dropped connection): `html` is what arrived before it. Also set when the response was over `maxBodySize` or `maxDocumentSize`: `html` then holds what an HTML page sent before the limit, or none of the body */
+    /** Set when an HTML page stopped arriving part way (a timeout or a dropped connection): `html` is what arrived before it. Also set when the response was over `maxBodySize` or `maxDocumentSize`: `html` then holds what an HTML page sent before the limit, or none of the body. Also set, with none of the page in `html`, when a rendered page was over `maxBodySize` and the fetch next to it got an error */
     partial?: true
     /** The body of an HTTP error the fetch got, decoded like `html`, which holds none of it except on a 404: for detecting a block page without extracting from it */
     errorHtml?: string
@@ -60,7 +60,7 @@ declare namespace htmlGet {
     encoding?: string
     /** Function that returns a browserless instance (required unless prerender is false) */
     getBrowserless?: () => Promise<any>
-    /** Most bytes, after decompression, read from a response that is not a PDF or office document; unlimited when not finite */
+    /** Most bytes, after decompression, read from a response that is not a PDF or office document, and most bytes of a page the browser rendered; unlimited when not finite */
     maxBodySize?: number
     /** Most bytes, after decompression, read from a PDF, or an office document (by content-type or URL extension) while pandoc is not turned off; unlimited when not finite */
     maxDocumentSize?: number
