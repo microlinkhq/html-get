@@ -503,12 +503,13 @@ test.serial('a rendered page within the body limit is answered', async t => {
 })
 
 test.serial('a rendered error page over the body limit is not answered', async t => {
-  const { html, stats, statusCode } = await runGrowingPage(t, {
+  const { html, stats, statusCode, partial } = await runGrowingPage(t, {
     text: `'a'.repeat(${RENDERED_LIMIT})`,
     statusCode: 403
   })
 
-  t.is(stats.mode, 'fetch')
+  t.is(stats.mode, 'prerender')
   t.is(statusCode, 403)
-  t.true(html.length < RENDERED_LIMIT)
+  t.false(html.includes('aaaa'))
+  t.true(partial)
 })

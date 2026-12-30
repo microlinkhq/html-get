@@ -99,6 +99,8 @@ The most bytes, after decompression, read from a response that is not a PDF or o
 
 A response over the limit still answers its `url`, `statusCode` and `headers`. It is marked `partial: true`, whatever its content type. An HTML page keeps what was read before the limit. An HTML page with nothing read, or in a charset that cannot be decoded, and anything else answer an `html` with none of the body: for a media type, the `<video>`, `<audio>` or `<img>` element that links to the URL. The `afterResponse` hooks in `gotOpts` do not run for it, because the body never finishes.
 
+Under [prerender](#prerender) it also holds the page the browser rendered, which can be far larger than the response it came from. A rendered page over the limit is not parsed. html-get answers with the response the fetch read, and when that fetch got an error, with the status and headers of the rendered page, an empty `html` and `partial: true`.
+
 Without it, a URL that answers a large file (a video, an archive) is held whole in memory: a 300MB `video/mp4` raised the peak RSS by 950MB. With a 32MB limit it raised it by 3MB when the response had a `content-length`, and by 71MB when it did not.
 
 ##### maxDocumentSize
