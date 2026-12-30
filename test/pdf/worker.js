@@ -70,6 +70,18 @@ test.serial('a url object is accepted', async t => {
   t.is(logo, `https://www.google.com/s2/favicons?domain_url=${encodeURIComponent(URL)}&sz=128`)
 })
 
+test.serial('without a url there is no favicon', async t => {
+  const pdf = createPdf([
+    { text: 'arXiv:1706.03762v7', size: 10 },
+    { text: 'Attention Is All You Need', size: 18 },
+    { text: 'Proceedings of Testing', size: 10 }
+  ])
+  const { publisher, logo } = await extractPdf({ pdf })
+
+  t.is(publisher, 'Proceedings of Testing')
+  t.is(logo, null)
+})
+
 test.serial('maxPages limits the pages the thread reads', async t => {
   t.is((await extractPdf({ url: URL, pdf: PAPER, maxPages: 1 })).title, 'Attention Is All You Need')
   t.is((await extractPdf({ url: URL, pdf: PAPER, maxPages: 0 })).title, null)
