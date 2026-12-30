@@ -124,12 +124,33 @@ const markHiddenInPage = options => {
   return hiddenText.reduce((marked, element) => marked + hideText(element), hidden.length)
 }
 
+const serializeInPage = () => {
+  let html = ''
+  for (const node of document.childNodes) {
+    html +=
+      node === document.documentElement
+        ? node.outerHTML
+        : new window.XMLSerializer().serializeToString(node)
+  }
+  return html
+}
+
+const readInPage = (markHidden, serialize, options) => ({
+  marked: markHidden(options),
+  html: serialize()
+})
+
+const READ_PAGE = `(${readInPage})(${markHiddenInPage}, ${serializeInPage}, ${JSON.stringify(
+  VISIBILITY_OPTIONS
+)})`
+
 module.exports = async page => {
   try {
-    const marked = await page.evaluate(markHiddenInPage, VISIBILITY_OPTIONS)
+    const { marked, html } = await page.evaluate(READ_PAGE)
     debug({ marked })
-    return marked
+    return { marked, html }
   } catch (error) {
     debug('error', { message: error.message })
+    return { html: await page.content() }
   }
 }

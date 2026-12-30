@@ -5,9 +5,11 @@ const cheerio = require('cheerio')
 const { getBrowserContext, runServer, test } = require('./helpers')
 
 const getHTML = require('..')
-const markHidden = require('../src/mark-hidden')
+const readMarkedPage = require('../src/mark-hidden')
 
 const PRERENDER_TIMEOUT = 30000
+const BUSY_PAGE_TIMEOUT = 10000
+const BUSY_TIME = BUSY_PAGE_TIMEOUT * 2
 
 const toDocument = (body, head = '') =>
   `<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`
@@ -18,12 +20,12 @@ const serve = (t, body, head) =>
     res.end(toDocument(body, head))
   })
 
-const prerender = async (t, body, head) => {
+const prerender = async (t, body, head, timeout = PRERENDER_TIMEOUT) => {
   const url = await serve(t, body, head)
   const { html, stats } = await getHTML(String(url), {
     prerender: true,
     getBrowserless: () => getBrowserContext(t),
-    puppeteerOpts: { adblock: false, timeout: PRERENDER_TIMEOUT }
+    puppeteerOpts: { adblock: false, timeout }
   })
   t.is(stats.mode, 'prerender')
   return cheerio.load(html)
@@ -41,8 +43,8 @@ const withPage = async (t, html) => {
 
 const mark = async (t, body, head) => {
   const page = await withPage(t, toDocument(body, head))
-  await markHidden(page)
-  return cheerio.load(await page.content())
+  const { html } = await readMarkedPage(page)
+  return cheerio.load(html)
 }
 
 const ARTICLE = '<main><h1>Title</h1><p id="content">The article everyone came to read.</p></main>'
@@ -291,7 +293,7 @@ test('fetch mode returns the html as served', async t => {
 test('a document without a body marks nothing', async t => {
   const page = await withPage(t, toDocument('<p>x</p>'))
   await page.evaluate(() => document.body.remove())
-  t.is(await markHidden(page), 0)
+  t.is((await readMarkedPage(page)).marked, 0)
 })
 
 test('the number of marked elements is returned', async t => {
@@ -301,7 +303,7 @@ test('the number of marked elements is returned', async t => {
       `${ARTICLE}<div style="display:none">a</div><div style="display:none">b</div><div style="visibility:hidden">c<b style="visibility:visible">d</b>e</div>`
     )
   )
-  t.is(await markHidden(page), 4)
+  t.is((await readMarkedPage(page)).marked, 4)
 })
 
 const countVisibilityChecks = page =>
@@ -321,7 +323,7 @@ test('nested visibility hidden wrappers are scanned once', async t => {
   for (let level = 0; level < depth; level++) html = `<div><span>x</span>${html}</div>`
   const page = await withPage(t, toDocument(`<div style="visibility:hidden">${html}</div>`))
   await countVisibilityChecks(page)
-  t.is(await markHidden(page), depth)
+  t.is((await readMarkedPage(page)).marked, depth)
   const elements = await page.evaluate(() => document.body.querySelectorAll('*').length)
   const checks = await page.evaluate(() => window.visibilityChecks)
   t.true(checks <= 3 * elements, `${checks} checks for ${elements} elements`)
@@ -333,7 +335,7 @@ test('a display none subtree is not scanned', async t => {
     toDocument(`<div style="display:none">${'<p>x</p>'.repeat(100)}</div>`)
   )
   await countVisibilityChecks(page)
-  t.is(await markHidden(page), 1)
+  t.is((await readMarkedPage(page)).marked, 1)
   t.is(await page.evaluate(() => window.visibilityChecks), 2)
 })
 
@@ -344,17 +346,17 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p s
 
 test('a shadow tree is not mapped onto light content with another shape', async t => {
   const page = await withPage(t, unflattenedHost('<p>Light</p><slot></slot><b>Extra</b>'))
-  t.is(await markHidden(page), 0)
+  t.is((await readMarkedPage(page)).marked, 0)
 })
 
 test('a shadow tree is not mapped onto light content with other tags', async t => {
   const page = await withPage(t, unflattenedHost('<b>Slotted</b><i>More</i>'))
-  t.is(await markHidden(page), 0)
+  t.is((await readMarkedPage(page)).marked, 0)
 })
 
 test('a shadow tree is not mapped onto original light content with the same tags', async t => {
   const page = await withPage(t, unflattenedHost('<p id="visible">Light</p><slot></slot>'))
-  t.is(await markHidden(page), 0)
+  t.is((await readMarkedPage(page)).marked, 0)
 })
 
 test('text slotted from an unflattened visibility hidden host is not wrapped', async t => {
@@ -364,7 +366,7 @@ test('text slotted from an unflattened visibility hidden host is not wrapped', a
 document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p style="visibility:visible"><slot></slot></p>'
 </script>`)
   )
-  t.is(await markHidden(page), 0)
+  t.is((await readMarkedPage(page)).marked, 0)
 })
 
 test('a visibility hidden host with a visible slotted child is not marked', async t => {
@@ -374,14 +376,58 @@ test('a visibility hidden host with a visible slotted child is not marked', asyn
 document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>'
 </script>`)
   )
-  t.is(await markHidden(page), 0)
+  t.is((await readMarkedPage(page)).marked, 0)
 })
 
-test('a page that cannot be evaluated keeps its html', async t => {
+test('the html is the one page.content gives', async t => {
+  const page = await withPage(
+    t,
+    `<!-- before --><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html lang="en"><head><title>a &amp; b</title></head><body>${ARTICLE}<div style="display:none">x</div><pre>\n\n1 < 2</pre></body></html><!-- after -->`
+  )
+  const { html, marked } = await readMarkedPage(page)
+  t.is(marked, 1)
+  t.is(html, await page.content())
+})
+
+test('a page that breaks the marking keeps its html', async t => {
+  const page = await withPage(t, toDocument(ARTICLE))
+  await page.evaluate(() => {
+    document.createTreeWalker = () => {
+      throw new TypeError('not supported')
+    }
+  })
+  const { html, marked } = await readMarkedPage(page)
+  t.is(marked, undefined)
+  t.is(html, await page.content())
+})
+
+test('a page that navigates while it is read answers the new document', async t => {
   const page = {
     evaluate: async () => {
       throw new Error('Execution context was destroyed')
-    }
+    },
+    content: async () => ARTICLE
   }
-  t.is(await markHidden(page), undefined)
+  t.deepEqual(await readMarkedPage(page), { html: ARTICLE })
+})
+
+test('a page that gets busy once its elements are marked is still prerendered', async t => {
+  const $ = await prerender(
+    t,
+    `${ARTICLE}<div id="banner" style="display:none">We use cookies.</div><script>
+const { port1, port2 } = new MessageChannel()
+port1.onmessage = () => {
+  const end = Date.now() + ${BUSY_TIME}
+  while (Date.now() < end) {}
+}
+new MutationObserver(() => port2.postMessage(null)).observe(document.body, {
+  subtree: true,
+  attributeFilter: ['hidden']
+})
+</script>`,
+    undefined,
+    BUSY_PAGE_TIMEOUT
+  )
+  t.true(isHidden($, '#banner'))
+  t.false(isHidden($, '#content'))
 })
