@@ -327,7 +327,7 @@ const prerender = PCancelable.fn(
       const isOverLimit =
         Number.isFinite(maxBodySize) && Buffer.byteLength(payload.html) > maxBodySize
       if (isOverLimit) onRenderedOverLimit?.()
-      // page.content() succeeds on 4xx/5xx challenge pages; only cancel
+      // a 4xx/5xx challenge page still prerenders; only cancel
       // fetch when prerender is actually usable, otherwise keep a 2xx/3xx fetch.
       if (isOverLimit || payload.statusCode >= 400) {
         const { isRejected, ...dataProps } = await fetchRes
@@ -650,7 +650,7 @@ module.exports = PCancelable.fn(
       onCancel(() => prerenderPromise.cancel())
       const prerenderResult = await prerenderPromise
       // Same rule as the prerender 4xx fetch fallback: challenge HTML is
-      // still a successful page.content(), so only replace a working fetch
+      // still a successful prerender, so only replace a working fetch
       // when the retry is actually usable.
       if (
         prerenderResult.mode === 'prerender' &&
