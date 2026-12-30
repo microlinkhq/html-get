@@ -1,9 +1,20 @@
 'use strict'
 
+const { setImmediate: nextTurn } = require('node:timers/promises')
+
 const MAX_IMAGE_PAGES = 20
 const IMAGE_SRC = /<img\b[^>]*?\ssrc="(data:[^"]+)"/
 
-const imageOf = html => IMAGE_SRC.exec(html)?.[1].replace(/\s+/g, '')
+const PIECE_LENGTH = 8 * 1024 * 1024
+
+const withoutSpaces = async text => {
+  let clean = ''
+  for (let start = 0; start < text.length; start += PIECE_LENGTH) {
+    if (start > 0) await nextTurn()
+    clean += text.slice(start, start + PIECE_LENGTH).replace(/\s+/g, '')
+  }
+  return clean
+}
 
 const firstImage = async (
   filepath,
@@ -12,9 +23,9 @@ const firstImage = async (
   for (let page = 1; page <= maxPages && !signal.aborted; page++) {
     const { stdout } = await mutool(`${filepath} ${page}`, convertOpts())
     if (!stdout.includes(`<div id="page${page}"`)) return
-    const image = imageOf(stdout)
-    if (image) return image
+    const image = IMAGE_SRC.exec(stdout)?.[1]
+    if (image) return withoutSpaces(image)
   }
 }
 
-module.exports = { firstImage, MAX_IMAGE_PAGES }
+module.exports = { firstImage, MAX_IMAGE_PAGES, PIECE_LENGTH }

@@ -174,6 +174,8 @@ The PDF is converted with `-O preserve-images=no`, because mutool otherwise inli
 
 The PDF reader only looks at page one and skips images of more than 400x400 pixels in total, with a side under 16px, or used as stencil masks. When it finds none for `og:image`, mutool draws the PDF one page at a time, up to the first 20, and the first image it inlines in a page becomes `og:image`: the image a metadata reader picked from the inlined HTML before. A custom function receives `<file> <page>` for those calls and must resolve `{ stdout }` with mutool's HTML, whose `<div id="pageN">` tells the search which page it got; output without it ends the search.
 
+The PDF reader runs in a [worker thread](https://nodejs.org/api/worker_threads.html), one per PDF, so a page full of images does not block the event loop of the caller. The thread ends with the PDF, or when the fetch is canceled. Under the Node.js permission model it needs `--allow-worker`.
+
 ##### pandoc
 
 Type: `function`|`boolean`<br>

@@ -1,5 +1,6 @@
 'use strict'
 
+const { createRequire } = require('module')
 const test = require('ava').default
 
 const createHtml = require('../../src/html')
@@ -62,4 +63,68 @@ test('a stray surrogate in appended markup becomes a replacement character', t =
   for (const markup of ['a{content:"', '"script ', '"module ', '.hide-', '.remove-']) {
     t.true(output.includes(`${markup}${clean}`), markup)
   }
+})
+
+const pdfPage = pdfMeta =>
+  createHtml({
+    url: 'https://kikobeats.com/paper.pdf',
+    html: '',
+    headers: { 'content-type': 'application/pdf' },
+    pdfMeta
+  })
+
+const requireFromCheerio = createRequire(require.resolve('cheerio'))
+const tokenizers = new Set(
+  [require, requireFromCheerio].map(load => load('parse5').Tokenizer.prototype)
+)
+
+const parsedLength = build => {
+  let length = 0
+  const restores = [...tokenizers].map(tokenizer => {
+    const { write } = tokenizer
+    tokenizer.write = function (chunk, ...args) {
+      length += chunk.length
+      return write.call(this, chunk, ...args)
+    }
+    return () => {
+      tokenizer.write = write
+    }
+  })
+  try {
+    build()
+  } finally {
+    restores.forEach(restore => restore())
+  }
+  return length
+}
+
+test('the value of a pdf meta tag is never parsed as html', t => {
+  const keys = ['author', 'authors', 'description', 'publisher', 'date', 'image', 'logo', 'lang']
+  const pdfMeta = size => Object.fromEntries(keys.map(key => [key, 'a'.repeat(size)]))
+  const short = parsedLength(() => pdfPage(pdfMeta(1)))
+
+  t.true(short > 0)
+  t.is(
+    parsedLength(() => pdfPage(pdfMeta(10000))),
+    short
+  )
+})
+
+test('a pdf meta tag holds the value an html parser would read', t => {
+  const description = 'a & b &amp; "c" <d> \r\n e \r f \0 g \udc00'
+  const head = pdfPage({ title: 'Paper', description, image: 'data:image/png;base64,AA==' })(
+    'head'
+  ).html()
+  const content = 'a &amp; b &amp;amp; &quot;c&quot; <d> \n e \n f \ufffd g \ufffd'
+
+  t.is(
+    head,
+    '<title>Paper</title>' +
+      '<meta property="og:site_name" content="kikobeats.com">' +
+      '<link rel="canonical" href="https://kikobeats.com/paper.pdf">' +
+      '<meta property="og:title" content="Paper">' +
+      `<meta name="description" content="${content}">` +
+      `<meta property="og:description" content="${content}">` +
+      '<meta property="og:image" content="data:image/png;base64,AA==">'
+  )
 })

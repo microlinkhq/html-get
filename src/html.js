@@ -23,13 +23,22 @@ const upsert = (el, collection, item) => !has(el) && collection.push(item)
 const escapeAttr = value =>
   String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
-const metaTag = (key, value, attr = 'name') =>
-  `<meta ${attr}="${key}" content="${escapeAttr(value)}">`
+const toParsedAttr = value =>
+  String(value)
+    .toWellFormed()
+    .replaceAll('\r\n', '\n')
+    .replaceAll('\r', '\n')
+    .replaceAll('\0', '\ufffd')
 
 const appendMarkup = (target, markup) => target.append(markup.toWellFormed())
 
+const appendTag = (target, tag) =>
+  typeof tag === 'string' ? appendMarkup(target, tag) : target.append(tag)
+
 const addHead = ({ $, url, headers, pdfMeta = {} }) => {
   const tags = []
+  const metaTag = (key, value, attr = 'name') =>
+    $('<meta>').attr({ [attr]: key, content: toParsedAttr(value) })
   const charset = getCharset(headers)
   const { domain } = parseUrl(url)
   const head = $('head')
@@ -70,7 +79,7 @@ const addHead = ({ $, url, headers, pdfMeta = {} }) => {
     $('html').attr('lang', pdfMeta.lang)
   }
 
-  tags.forEach(tag => appendMarkup(head, tag))
+  tags.forEach(tag => appendTag(head, tag))
 }
 
 const escapeText = text =>
