@@ -2,7 +2,7 @@
 
 const { createGzip, gzipSync } = require('zlib')
 const { load } = require('cheerio')
-const { runServer, test } = require('./helpers')
+const { getBrowserContext, runServer, test } = require('./helpers')
 
 const getHTML = require('../src')
 
@@ -458,3 +458,57 @@ test.serial(
     t.true(html.includes('<title>Retried</title>'))
   }
 )
+
+const RENDERED_LIMIT = 64 * 1024
+
+const runGrowingPage = async (t, { text, statusCode = 200 }) => {
+  const url = await runServer(t, (_, res) => {
+    res.statusCode = statusCode
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end(
+      `<!doctype html><title>grows</title><body><script>document.body.append(${text})</script></body>`
+    )
+  })
+  return getHTML(String(url), {
+    prerender: true,
+    maxBodySize: RENDERED_LIMIT,
+    getBrowserless: () => getBrowserContext(t)
+  })
+}
+
+test.serial('a rendered page over the body limit answers the fetched one', async t => {
+  const { html, stats, statusCode } = await runGrowingPage(t, {
+    text: `'a'.repeat(${RENDERED_LIMIT})`
+  })
+
+  t.is(stats.mode, 'fetch')
+  t.is(statusCode, 200)
+  t.true(html.includes('repeat'))
+  t.true(html.length < RENDERED_LIMIT)
+})
+
+test.serial('the rendered page limit counts bytes, as the fetched one does', async t => {
+  const { stats } = await runGrowingPage(t, {
+    text: `'é'.repeat(${RENDERED_LIMIT / 2})`
+  })
+
+  t.is(stats.mode, 'fetch')
+})
+
+test.serial('a rendered page within the body limit is answered', async t => {
+  const { html, stats } = await runGrowingPage(t, { text: "'grown'.repeat(100)" })
+
+  t.is(stats.mode, 'prerender')
+  t.true(html.includes('grown'.repeat(100)))
+})
+
+test.serial('a rendered error page over the body limit is not answered', async t => {
+  const { html, stats, statusCode } = await runGrowingPage(t, {
+    text: `'a'.repeat(${RENDERED_LIMIT})`,
+    statusCode: 403
+  })
+
+  t.is(stats.mode, 'fetch')
+  t.is(statusCode, 403)
+  t.true(html.length < RENDERED_LIMIT)
+})
