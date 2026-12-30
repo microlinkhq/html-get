@@ -19,7 +19,7 @@ workerThreads.Worker = class extends Worker {
 }
 
 const getHTML = require('../..')
-const { extractPdf } = getHTML
+const { extractPdf, extractPdfSafe, pdfToHtml } = getHTML
 const { runServer, test } = require('../helpers')
 const { createPdf } = require('./helpers')
 
@@ -114,11 +114,12 @@ test.serial('aborting the signal ends the thread before it answers', async t => 
 })
 
 test.serial('a signal aborted before the read starts no thread', async t => {
+  const signal = AbortSignal.abort()
   workers.length = 0
 
-  await t.throwsAsync(extractPdf({ url: URL, pdf: PAPER, signal: AbortSignal.abort() }), {
-    name: 'AbortError'
-  })
+  await t.throwsAsync(extractPdf({ url: URL, pdf: PAPER, signal }), { name: 'AbortError' })
+  t.is(await extractPdfSafe(PAPER, URL, { signal }), undefined)
+  t.false((await pdfToHtml(PAPER, URL, { signal })).includes('Attention'))
   t.is(workers.length, 0)
 })
 
