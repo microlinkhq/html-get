@@ -338,7 +338,8 @@ const callLines = log => log.split('\n').filter(Boolean)
 
 const probeCount = log => callLines(log).filter(line => line === PROBE_CALL).length
 
-const fakePandocScript = calls => `#!/usr/bin/env node
+const fakePandocWithVersion = version => calls =>
+  `#!/usr/bin/env node
 const fs = require('fs')
 const args = process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(calls)}, args.join(' ') + String.fromCharCode(10))
@@ -346,8 +347,14 @@ if (args.includes('--list-input-formats')) {
   process.stdout.write('docx\\n')
   process.exit(0)
 }
+if (args.includes('--version')) {
+  process.stdout.write(${JSON.stringify(version)} + String.fromCharCode(10))
+  process.exit(0)
+}
 process.stdout.write('<html><body>converted by fake pandoc</body></html>\\n')
 `
+
+const fakePandocScript = fakePandocWithVersion('pandoc 3.6')
 
 const withFakePandoc = async (source, fn) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pandoc-lazy-'))
@@ -399,10 +406,37 @@ test.serial('the pandoc accessor runs the binary in its sandbox', async t => {
     await pandoc('docx', path.join(__dirname, 'fixtures', 'office', 'sample.docx'))
 
     const lines = callLines(readCalls())
-    t.is(lines.length, 2)
+    t.is(lines.length, 3)
     t.true(lines.every(line => line.startsWith('--sandbox ')))
   })
 })
+
+for (const [version, embeds] of [
+  ['pandoc 2.19.2', false],
+  ['pandoc 3.5', false],
+  ['pandoc 3.6', true],
+  ['pandoc 3.6.4', true],
+  ['pandoc 3.10.1', true],
+  ['pandoc.exe 3.10.1', true],
+  ['pandoc 4.0', true],
+  ['unknown', false]
+]) {
+  test.serial(`resources are ${embeds ? '' : 'not '}embedded by \`${version}\``, async t => {
+    await withFakePandoc(fakePandocWithVersion(version), async (fresh, readCalls) => {
+      const embedded = () =>
+        callLines(readCalls())
+          .filter(line => line.includes('--from=docx'))
+          .map(line => line.includes(' --embed-resources '))
+
+      const baseUrl = await serveOffice(t, 'sample.docx', CONTENT_TYPE.docx)
+      await fresh(`${baseUrl}sample.docx`, { prerender: false })
+      const pandoc = fresh.defaultPandoc()
+      await pandoc('docx', path.join(__dirname, 'fixtures', 'office', 'sample.docx'))
+
+      t.deepEqual(embedded(), [embeds, embeds])
+    })
+  })
+}
 
 test.serial('an explicit pandoc does not probe the default binary', async t => {
   await withFakePandoc(fakePandocScript, async (fresh, readCalls) => {
