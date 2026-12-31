@@ -101,7 +101,7 @@ A response over the limit still answers its `url`, `statusCode` and `headers`. I
 
 Under [prerender](#prerender) it also holds the page the browser rendered, which can be far larger than the response it came from. A rendered page over the limit is not parsed. html-get answers with the response the fetch read, and when that fetch got an error, with the status and headers of the rendered page, an empty `html` and `partial: true`.
 
-A PDF converted to more `html` than the limit loses the `style` of its lines, and nothing else. mutool writes the position, font and color of each line, so most of that `html` is styles: a 694 page PDF of 5.7MB gave 53MB with 2.3MB of text, and 5MB without styles. The text is never cut, so the `html` can still be over the limit.
+A PDF converted to more `html` than the limit loses the `style` of its lines, and nothing else. mutool writes the position, font and color of each line, so most of that `html` is styles: a 694 page PDF of 5.7MB gave 53MB with 2.3MB of text, and 5MB without styles. The text is never cut, so the `html` can still be over the limit. It is for reading, not for showing: in a browser, the lines of a page without positions are drawn on top of each other.
 
 Without it, a URL that answers a large file (a video, an archive) is held whole in memory: a 300MB `video/mp4` raised the peak RSS by 950MB. With a 32MB limit it raised it by 3MB when the response had a `content-length`, and by 71MB when it did not.
 

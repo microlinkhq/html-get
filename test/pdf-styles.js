@@ -40,11 +40,13 @@ test('a converted pdf within maxBodySize keeps its styles', async t => {
   t.true(html.includes(styledLine('first')))
 })
 
-test('a converted pdf keeps its styles without maxBodySize', async t => {
-  const styled = page([styledLine('first')])
-  const { html } = await convert(t, styled)
-  t.true(html.includes(styledLine('first')))
-})
+for (const maxBodySize of [undefined, null, Infinity]) {
+  test(`a converted pdf keeps its styles when maxBodySize is ${maxBodySize}`, async t => {
+    const styled = page([styledLine('first')])
+    const { html } = await convert(t, styled, { maxBodySize })
+    t.true(html.includes(styledLine('first')))
+  })
+}
 
 test('text that looks like a style is kept', async t => {
   const text = '&lt;span style="color:red"&gt; and style="top:1pt"'

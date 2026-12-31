@@ -173,7 +173,7 @@ const fetch = PCancelable.fn(
                 pdfMeta = { ...pdfMeta, image }
               }
               asDocument = true
-              return Buffer.byteLength(converted) > maxBodySize
+              return Number.isFinite(maxBodySize) && Buffer.byteLength(converted) > maxBodySize
                 ? await withoutStyles(converted)
                 : converted
             }
