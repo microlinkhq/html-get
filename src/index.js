@@ -442,7 +442,9 @@ const defaultMutool = memoizeOne(() => {
   return (args, opts) => $(`${mutoolPath} draw -q -F html ${args}`, spawnOptions(opts))
 })
 
-const PANDOC_LIST_FORMATS = ['--list-input-formats']
+const PANDOC_SANDBOX = '--sandbox'
+
+const PANDOC_LIST_FORMATS = [PANDOC_SANDBOX, '--list-input-formats']
 
 const createPandoc = (pandocPath, inputFormats) => {
   const supported = new Set(inputFormats.toString().trim().split(/\s+/))
@@ -451,7 +453,14 @@ const createPandoc = (pandocPath, inputFormats) => {
     // array form keeps `filepath` a single argv entry even if it has spaces
     const { stdout } = await $(
       pandocPath,
-      [`--from=${format}`, '--to=html', '--standalone', '--embed-resources', filepath],
+      [
+        PANDOC_SANDBOX,
+        `--from=${format}`,
+        '--to=html',
+        '--standalone',
+        '--embed-resources',
+        filepath
+      ],
       spawnOptions(opts)
     )
     return stdout.trim() ? stdout : undefined

@@ -17,7 +17,7 @@ exit 0
 const fakeMutool = exitsBeforeItsOutput(`<div id="page1"><p>${LATE_TEXT}</p></div>`)
 
 const fakePandoc = `#!/bin/sh
-if [ "$1" = "--list-input-formats" ]; then
+if [ "$2" = "--list-input-formats" ]; then
   echo docx
   exit 0
 fi

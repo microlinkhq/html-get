@@ -332,12 +332,17 @@ test.serial('a broken pandoc probe disables conversion instead of throwing', t =
   }
 })
 
-const probeCount = log => log.split('\n').filter(line => line === '--list-input-formats').length
+const PROBE_CALL = '--sandbox --list-input-formats'
+
+const callLines = log => log.split('\n').filter(Boolean)
+
+const probeCount = log => callLines(log).filter(line => line === PROBE_CALL).length
 
 const fakePandocScript = calls => `#!/usr/bin/env node
 const fs = require('fs')
-fs.appendFileSync(${JSON.stringify(calls)}, (process.argv[2] || '') + String.fromCharCode(10))
-if (process.argv[2] === '--list-input-formats') {
+const args = process.argv.slice(2)
+fs.appendFileSync(${JSON.stringify(calls)}, args.join(' ') + String.fromCharCode(10))
+if (args.includes('--list-input-formats')) {
   process.stdout.write('docx\\n')
   process.exit(0)
 }
@@ -384,6 +389,18 @@ test.serial('the default pandoc is probed on the first office document, not befo
     const third = await fresh(`${baseUrl}sample.docx`, { prerender: false })
     t.true(third.html.includes('converted by fake pandoc'))
     t.is(probeCount(readCalls()), 1)
+    t.true(callLines(readCalls()).every(line => line.startsWith('--sandbox ')))
+  })
+})
+
+test.serial('the pandoc accessor runs the binary in its sandbox', async t => {
+  await withFakePandoc(fakePandocScript, async (fresh, readCalls) => {
+    const pandoc = fresh.defaultPandoc()
+    await pandoc('docx', path.join(__dirname, 'fixtures', 'office', 'sample.docx'))
+
+    const lines = callLines(readCalls())
+    t.is(lines.length, 2)
+    t.true(lines.every(line => line.startsWith('--sandbox ')))
   })
 })
 
