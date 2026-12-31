@@ -1,6 +1,7 @@
 'use strict'
 
 const { mkdtemp, readFile, rm, writeFile } = require('fs/promises')
+const { execFileSync } = require('child_process')
 const { pathToFileURL } = require('url')
 const { randomUUID } = require('crypto')
 const { crc32 } = require('zlib')
@@ -161,8 +162,16 @@ const WRITABLE_FORMATS = Object.keys(OFFICE_FORMATS).filter(
   format => format !== FORMAT_PANDOC_CANNOT_WRITE
 )
 
+const pandocWords = flag => execFileSync(getHTML.getPandocPath(), [flag]).toString().split(/\s+/)
+
+const [, pandocVersion] = pandocWords('--version')
+const sandboxesEmbedding = pandocVersion.localeCompare('3.6', 'en', { numeric: true }) >= 0
+const readableFormats = pandocWords('--list-input-formats')
+
 for (const format of WRITABLE_FORMATS) {
-  test(`a document in ${format.toUpperCase()} embeds its own images`, async t => {
+  const embedding = sandboxesEmbedding && readableFormats.includes(format) ? test : test.skip
+
+  embedding(`a document in ${format.toUpperCase()} embeds its own images`, async t => {
     const html = await convert(t, { format, body: await documentWithImage(t, format) })
 
     t.true(html.includes('hello'))
