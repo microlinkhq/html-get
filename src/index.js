@@ -20,6 +20,7 @@ const { getOfficeFormat, isOfficeUrl } = require('./office')
 const { extractSafe, isPdf } = require('./pdf')
 const pageRequest = require('./page-request')
 const { firstImage } = require('./pdf/first-image')
+const { withoutStyles } = require('./pdf/without-styles')
 const autoDomains = require('./auto-domains')
 const addHtml = require('./html')
 const readMarkedPage = require('./mark-hidden')
@@ -172,7 +173,9 @@ const fetch = PCancelable.fn(
                 pdfMeta = { ...pdfMeta, image }
               }
               asDocument = true
-              return converted
+              return Number.isFinite(maxBodySize) && Buffer.byteLength(converted) > maxBodySize
+                ? await withoutStyles(converted)
+                : converted
             }
             debug('mutool:empty', { url: res.url })
           } catch (error) {
