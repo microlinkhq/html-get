@@ -17,8 +17,12 @@ exit 0
 const fakeMutool = exitsBeforeItsOutput(`<div id="page1"><p>${LATE_TEXT}</p></div>`)
 
 const fakePandoc = `#!/bin/sh
-if [ "$1" = "--list-input-formats" ]; then
+if [ "$2" = "--list-input-formats" ]; then
   echo docx
+  exit 0
+fi
+if [ "$2" = "--version" ]; then
+  echo "pandoc 3.6"
   exit 0
 fi
 ${exitsBeforeItsOutput(`<html><body><p>${LATE_TEXT}</p></body></html>`).replace('#!/bin/sh\n', '')}`

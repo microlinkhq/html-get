@@ -187,6 +187,8 @@ Default: `source code`
 
 It returns a function that executes the [pandoc](https://pandoc.org/) binary for turning office documents (docx, xlsx, pptx, odt, rtf, epub) into HTML markup.
 
+The default runner runs pandoc in its sandbox (`--sandbox`), so a converted document only embeds what it contains. Pandoc older than 3.6 does not sandbox resource embedding, so there the document is converted without embedding any resource, its own images included.
+
 The format is resolved from the response content-type, falling back to the URL extension.
 
 It can be explicitly disabled passing `false`.

@@ -442,16 +442,35 @@ const defaultMutool = memoizeOne(() => {
   return (args, opts) => $(`${mutoolPath} draw -q -F html ${args}`, spawnOptions(opts))
 })
 
-const PANDOC_LIST_FORMATS = ['--list-input-formats']
+const PANDOC_SANDBOX = '--sandbox'
 
-const createPandoc = (pandocPath, inputFormats) => {
+const PANDOC_LIST_FORMATS = [PANDOC_SANDBOX, '--list-input-formats']
+
+const PANDOC_VERSION = [PANDOC_SANDBOX, '--version']
+
+const PANDOC_SANDBOXED_EMBED_VERSION = '3.6'
+
+const sandboxesEmbedding = versionOutput => {
+  const [, version] = /^pandoc\S* ([\d.]+)/.exec(versionOutput) ?? []
+  return version?.localeCompare(PANDOC_SANDBOXED_EMBED_VERSION, 'en', { numeric: true }) >= 0
+}
+
+const createPandoc = (pandocPath, inputFormats, versionOutput) => {
+  const embedResources = sandboxesEmbedding(versionOutput) ? ['--embed-resources'] : []
   const supported = new Set(inputFormats.toString().trim().split(/\s+/))
   return async (format, filepath, opts) => {
     if (!supported.has(format)) return
     // array form keeps `filepath` a single argv entry even if it has spaces
     const { stdout } = await $(
       pandocPath,
-      [`--from=${format}`, '--to=html', '--standalone', '--embed-resources', filepath],
+      [
+        PANDOC_SANDBOX,
+        `--from=${format}`,
+        '--to=html',
+        '--standalone',
+        ...embedResources,
+        filepath
+      ],
       spawnOptions(opts)
     )
     return stdout.trim() ? stdout : undefined
@@ -464,12 +483,8 @@ const defaultPandoc = memoizeOne(() => {
   try {
     const pandocPath = whichSync('pandoc')
     if (!pandocPath) return
-    return createPandoc(
-      pandocPath,
-      execFileSync(pandocPath, PANDOC_LIST_FORMATS, {
-        stdio: ['pipe', 'pipe', 'ignore']
-      })
-    )
+    const probe = args => execFileSync(pandocPath, args, { stdio: ['pipe', 'pipe', 'ignore'] })
+    return createPandoc(pandocPath, probe(PANDOC_LIST_FORMATS), probe(PANDOC_VERSION).toString())
   } catch (_) {}
 })
 
@@ -479,8 +494,10 @@ const loadDefaultPandoc = memoizeOne(async () => {
   try {
     const pandocPath = whichSync('pandoc')
     if (!pandocPath) return
-    const { stdout } = await $(pandocPath, PANDOC_LIST_FORMATS)
-    return createPandoc(pandocPath, stdout)
+    const [formats, version] = await Promise.all(
+      [PANDOC_LIST_FORMATS, PANDOC_VERSION].map(args => $(pandocPath, args))
+    )
+    return createPandoc(pandocPath, formats.stdout, version.stdout)
   } catch (_) {}
 })
 
