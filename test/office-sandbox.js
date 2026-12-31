@@ -9,13 +9,12 @@ const path = require('path')
 const os = require('os')
 
 const { runServer, test } = require('./helpers')
+const { OFFICE_FORMATS } = require('../src/office')
 const getHTML = require('..')
 
-const CONTENT_TYPE = {
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  odt: 'application/vnd.oasis.opendocument.text',
-  epub: 'application/epub+zip'
-}
+const contentTypeOf = format => OFFICE_FORMATS[format].contentTypes[0]
+
+const FORMAT_PANDOC_CANNOT_WRITE = 'xlsx'
 
 const IMAGE = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mM4ISJCEmIY1TCqYfhqAABMoPABZ/jG5AAAAABJRU5ErkJggg==',
@@ -106,13 +105,15 @@ const documentWithImage = async (t, format) => {
   const output = `document.${format}`
   await writeFile(path.join(dir, 'figure.png'), IMAGE)
   await writeFile(path.join(dir, 'document.md'), 'hello\n\n![figure](figure.png)\n')
-  await $(getHTML.getPandocPath(), ['document.md', '--output', output], { cwd: dir })
+  await $(getHTML.getPandocPath(), ['document.md', '--standalone', '--output', output], {
+    cwd: dir
+  })
   return readFile(path.join(dir, output))
 }
 
 const convert = async (t, { format, body }) => {
   const url = await runServer(t, (_, res) => {
-    res.setHeader('content-type', CONTENT_TYPE[format])
+    res.setHeader('content-type', contentTypeOf(format))
     res.end(body)
   })
   const { html } = await getHTML(`${url}document.${format}`, { prerender: false })
@@ -156,7 +157,11 @@ test('an EPUB does not embed a URL it names', async t => {
   t.deepEqual(requests, [])
 })
 
-for (const format of Object.keys(CONTENT_TYPE)) {
+const WRITABLE_FORMATS = Object.keys(OFFICE_FORMATS).filter(
+  format => format !== FORMAT_PANDOC_CANNOT_WRITE
+)
+
+for (const format of WRITABLE_FORMATS) {
   test(`a document in ${format.toUpperCase()} embeds its own images`, async t => {
     const html = await convert(t, { format, body: await documentWithImage(t, format) })
 
