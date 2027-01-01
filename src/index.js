@@ -77,6 +77,7 @@ const fetch = PCancelable.fn(
     url,
     {
       documentTimeout,
+      emptyCutIsPartial = false,
       getTemporalFile,
       maxBodySize,
       maxDocumentSize,
@@ -243,10 +244,8 @@ const fetch = PCancelable.fn(
         redirects,
         ...(errorHtml && { errorHtml })
       }
-      const readHtml =
-        limited || isBodyCut(error)
-          ? await encodeBody(readHtmlBody(), response, toEncode)
-          : undefined
+      const htmlBody = limited || isBodyCut(error) ? readHtmlBody() : undefined
+      const readHtml = htmlBody && (await encodeBody(htmlBody, response, toEncode))
       if (readHtml) {
         debug('fetch:partial', { url, bytes: Buffer.byteLength(readHtml), reflect })
         return { ...answer, html: readHtml, partial: true, mode: 'fetch' }
@@ -255,7 +254,10 @@ const fetch = PCancelable.fn(
       if (errorHtml && answer.statusCode === NOT_FOUND) {
         return { ...answer, html: errorHtml, mode: 'fetch' }
       }
-      return reflect ? { isRejected: true, ...answer } : { ...answer, html: '', mode: 'fetch' }
+      const isEmptyCut = emptyCutIsPartial && htmlBody !== undefined
+      if (isEmptyCut) debug('fetch:partial', { url, bytes: htmlBody.length, reflect })
+      const unread = isEmptyCut ? { ...answer, partial: true } : answer
+      return reflect ? { isRejected: true, ...unread } : { ...unread, html: '', mode: 'fetch' }
     } finally {
       await removeTemporalFiles(temporalFiles)
     }
@@ -267,6 +269,7 @@ const prerender = PCancelable.fn(
     url,
     {
       abortTypes = ABORT_TYPES,
+      emptyCutIsPartial,
       getBrowserless,
       gotOpts,
       headers,
@@ -290,6 +293,7 @@ const prerender = PCancelable.fn(
         reflect: true,
         toEncode,
         ...gotOpts,
+        emptyCutIsPartial,
         headers,
         maxBodySize,
         maxDocumentSize,
@@ -511,6 +515,7 @@ const getContent = PCancelable.fn(
     mode,
     {
       documentTimeout,
+      emptyCutIsPartial,
       getBrowserless,
       getTemporalFile,
       gotOpts,
@@ -539,6 +544,7 @@ const getContent = PCancelable.fn(
           getTemporalFile,
           ...gotOpts,
           documentTimeout,
+          emptyCutIsPartial,
           maxBodySize,
           maxDocumentSize,
           maxPdfPages
@@ -546,6 +552,7 @@ const getContent = PCancelable.fn(
       : {
           headers,
           toEncode,
+          emptyCutIsPartial,
           getBrowserless,
           gotOpts,
           maxBodySize,
@@ -585,6 +592,7 @@ module.exports = PCancelable.fn(
     input,
     {
       documentTimeout,
+      emptyCutIsPartial,
       encoding = 'utf-8',
       getBrowserless,
       getMode = defaultGetMode,
@@ -620,6 +628,7 @@ module.exports = PCancelable.fn(
 
     const promise = getContent(targetUrl, reqMode, {
       documentTimeout,
+      emptyCutIsPartial,
       getBrowserless,
       getTemporalFile,
       gotOpts,

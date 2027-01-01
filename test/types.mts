@@ -9,7 +9,7 @@ import type {
   Mutool
 } from '../index.js'
 
-const options: HtmlGetOptions = { prerender: false, rewriteUrls: true, pandoc: false, documentTimeout: 60000, retryFailedPrerender: false }
+const options: HtmlGetOptions = { prerender: false, rewriteUrls: true, pandoc: false, documentTimeout: 60000, emptyCutIsPartial: true, retryFailedPrerender: false }
 const request = getHTML('https://example.com', options)
 request.cancel()
 const result: HtmlGetResult = await request
@@ -19,7 +19,7 @@ const shadowDOM: boolean = result.stats.shadowDOM
 const partial: true | undefined = result.partial
 const errorHtml: string | undefined = result.errorHtml
 
-const contentOptions: GetContentOptions = { mutool: false, documentTimeout: 60000, maxPdfPages: 20, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
+const contentOptions: GetContentOptions = { mutool: false, documentTimeout: 60000, emptyCutIsPartial: true, maxPdfPages: 20, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
 const content: HtmlGetContent = await getHTML.getContent('https://example.com', 'fetch', contentOptions)
 const title: string = content.$('title').text()
 
