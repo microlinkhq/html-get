@@ -254,10 +254,11 @@ const fetch = PCancelable.fn(
       if (errorHtml && answer.statusCode === NOT_FOUND) {
         return { ...answer, html: errorHtml, mode: 'fetch' }
       }
-      const isEmptyCut = emptyCutIsPartial && htmlBody !== undefined
-      if (isEmptyCut) debug('fetch:partial', { url, bytes: htmlBody.length, reflect })
-      const unread = isEmptyCut ? { ...answer, partial: true } : answer
-      return reflect ? { isRejected: true, ...unread } : { ...unread, html: '', mode: 'fetch' }
+      if (emptyCutIsPartial && htmlBody !== undefined) {
+        debug('fetch:partial', { url, bytes: htmlBody.length, reflect })
+        answer.partial = true
+      }
+      return reflect ? { isRejected: true, ...answer } : { ...answer, html: '', mode: 'fetch' }
     } finally {
       await removeTemporalFiles(temporalFiles)
     }
