@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 3.2.0 (2027-01-01)
+
+
+### Features
+
+* **fetch:** mark a page cut before its first byte as partial ([#368](https://github.com/microlinkhq/html-get/issues/368)) ([1485eea](https://github.com/microlinkhq/html-get/commit/1485eea04f639dc5643911c3cd9f51f399281140))
+
 ### 3.1.10 (2026-12-31)
 
 ### 3.1.9 (2026-12-30)
