@@ -117,6 +117,147 @@ test('a failed prerender answers an empty document when its fetch read no byte',
   t.false(result.html.includes('og:description'))
 })
 
+const fetchMarkingEmptyCut = (url, gotOpts) =>
+  getHTML(String(url), {
+    prerender: false,
+    emptyCutIsPartial: true,
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 }, ...gotOpts }
+  })
+
+test('with emptyCutIsPartial, a body that stalls before any byte is partial', async t => {
+  const url = await runStalledServer(t)
+
+  const result = await fetchMarkingEmptyCut(url)
+
+  t.is(result.stats.mode, 'fetch')
+  t.is(result.statusCode, 200)
+  t.true(result.partial)
+  t.false(result.html.includes('og:description'))
+})
+
+test('with emptyCutIsPartial, a connection dropped before any byte is partial', async t => {
+  const url = await runDroppedServer(t)
+
+  const result = await fetchMarkingEmptyCut(url)
+
+  t.is(result.statusCode, 200)
+  t.true(result.partial)
+})
+
+test('with emptyCutIsPartial, a stalled html body that cannot be decoded is partial', async t => {
+  const url = await runStalledServer(t, HEAD, 'text/html; charset=x-unknown-charset')
+
+  const result = await fetchMarkingEmptyCut(url)
+
+  t.is(result.statusCode, 200)
+  t.true(result.partial)
+  t.false(result.html.includes('The head arrived before the stall'))
+})
+
+test('with emptyCutIsPartial, a failed prerender whose fetch read no byte is partial', async t => {
+  const url = await runStalledServer(t)
+
+  const result = await getHTML(String(url), {
+    prerender: true,
+    emptyCutIsPartial: true,
+    getBrowserless: failedBrowserless,
+    gotOpts: { retry: { limit: 0 } },
+    puppeteerOpts: { timeout: FETCH_TIMEOUT * 2 }
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(result.statusCode, 200)
+  t.true(result.partial)
+})
+
+test('with emptyCutIsPartial, a rendered error page wins over a fetch that read no byte', async t => {
+  const url = await runStalledServer(t)
+  const blocked = {
+    headers: {},
+    html: '<html><head><title>Blocked</title></head><body></body></html>',
+    mode: 'prerender',
+    redirects: [],
+    statusCode: 403,
+    url: String(url)
+  }
+
+  const result = await getHTML(String(url), {
+    prerender: true,
+    emptyCutIsPartial: true,
+    getBrowserless: () => ({ evaluate: () => async () => blocked }),
+    gotOpts: { retry: { limit: 0 } },
+    puppeteerOpts: { timeout: FETCH_TIMEOUT * 2 }
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(result.statusCode, 403)
+  t.false('partial' in result)
+  t.true(result.html.includes('Blocked'))
+})
+
+test('with emptyCutIsPartial, a complete empty page is not partial', async t => {
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end()
+  })
+
+  const result = await fetchMarkingEmptyCut(url)
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+})
+
+test('with emptyCutIsPartial, a response that stalls before its headers is not partial', async t => {
+  const url = await runServer(t, () => {})
+
+  const result = await fetchMarkingEmptyCut(url)
+
+  t.is(result.statusCode, undefined)
+  t.false('partial' in result)
+})
+
+test('with emptyCutIsPartial, a retry that stalls before its headers is not partial', async t => {
+  let attempt = 0
+  const url = await runServer(t, (_, res) => {
+    if (++attempt > 1) return
+    res.setHeader('content-type', 'text/html')
+    res.flushHeaders()
+  })
+
+  const result = await fetchMarkingEmptyCut(url, { retry: { limit: 1 } })
+
+  t.is(attempt, 2)
+  t.is(result.statusCode, undefined)
+  t.false('partial' in result)
+})
+
+test('with emptyCutIsPartial, a stalled body that is not html is not partial', async t => {
+  const url = await runStalledServer(t, undefined, 'text/plain')
+
+  const result = await fetchMarkingEmptyCut(url)
+
+  t.is(result.statusCode, 200)
+  t.false('partial' in result)
+})
+
+test('with emptyCutIsPartial, an http error dropped before any byte is not partial', async t => {
+  const url = await runDroppedServer(t, '', 403)
+
+  const result = await fetchMarkingEmptyCut(url)
+
+  t.is(result.statusCode, 403)
+  t.false('partial' in result)
+})
+
+test('with emptyCutIsPartial, an http error got does not throw on is partial when cut before any byte', async t => {
+  const url = await runDroppedServer(t, '', 404)
+
+  const result = await fetchMarkingEmptyCut(url, { throwHttpErrors: false })
+
+  t.is(result.statusCode, 404)
+  t.true(result.partial)
+})
+
 test('a complete response is not marked as partial', async t => {
   const url = await runServer(t, (_, res) => {
     res.setHeader('content-type', 'text/html')

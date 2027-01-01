@@ -16,7 +16,7 @@ declare namespace htmlGet {
     statusCode: number | undefined
     /** Redirect history */
     redirects: Array<{ statusCode: number; url: string }>
-    /** Set when an HTML page stopped arriving part way (a timeout or a dropped connection): `html` is what arrived before it. Also set when the response was over `maxBodySize` or `maxDocumentSize`: `html` then holds what an HTML page sent before the limit, or none of the body. Also set, with none of the page in `html`, when a rendered page was over `maxBodySize` and the fetch next to it got an error */
+    /** Set when an HTML page stopped arriving part way (a timeout or a dropped connection): `html` is what arrived before it. With `emptyCutIsPartial`, also set when it stopped before any of it could be read: `html` then holds none of the body. Also set when the response was over `maxBodySize` or `maxDocumentSize`: `html` then holds what an HTML page sent before the limit, or none of the body. Also set, with none of the page in `html`, when a rendered page was over `maxBodySize` and the fetch next to it got an error */
     partial?: true
     /** The body of an HTTP error the fetch got, decoded like `html`, which holds none of it except on a 404: for detecting a block page without extracting from it */
     errorHtml?: string
@@ -56,6 +56,8 @@ declare namespace htmlGet {
   interface HtmlGetOptions {
     /** Finite milliseconds from the start of the fetch a PDF or office document may take, when longer than the fetch timeout */
     documentTimeout?: number
+    /** Mark an HTML page partial when its body stopped arriving before any of it could be read (default: false) */
+    emptyCutIsPartial?: boolean
     /** Character encoding for HTML (default: 'utf-8') */
     encoding?: string
     /** Function that returns a browserless instance (required unless prerender is false) */
@@ -96,6 +98,7 @@ declare namespace htmlGet {
     extends Pick<
       HtmlGetOptions,
       | 'documentTimeout'
+      | 'emptyCutIsPartial'
       | 'getBrowserless'
       | 'getTemporalFile'
       | 'gotOpts'

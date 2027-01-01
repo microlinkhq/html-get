@@ -13,16 +13,20 @@ const onBytesReadBeforeError = (res, listener) =>
   })
 
 const recordHtmlBody = req => {
-  let chunks = []
-  req.on('request', () => {
-    chunks = []
-  })
+  let chunks
+  const forget = () => {
+    chunks = undefined
+  }
+  req.on('request', forget)
   req.on('response', res => {
+    forget()
     if (isHtml(res) && req.resolvesWith(res)) {
-      onBytesReadBeforeError(res, chunk => chunks.push(chunk))
+      const received = []
+      chunks = received
+      onBytesReadBeforeError(res, chunk => received.push(chunk))
     }
   })
-  return () => Buffer.concat(chunks)
+  return () => chunks && Buffer.concat(chunks)
 }
 
 const isEncoded = headers => {
