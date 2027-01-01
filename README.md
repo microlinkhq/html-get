@@ -97,7 +97,7 @@ Default: `false`
 
 Mark an HTML page `partial: true` when its body stopped arriving (a timeout or a dropped connection) before any of it could be read: no byte arrived, or the bytes that did are in a charset that cannot be decoded. Its `html` holds none of the body.
 
-An HTML page cut after some of its body arrived is always `partial: true`. Without this option, a page cut before that answers the same empty `html` as a complete empty page, with no mark, so a caller cannot tell a page that failed to arrive from one that has no content. It applies to the response the fetch resolves with: not to a response that stopped before its headers, a response that is not HTML, or an HTTP error got throws on. Under [prerender](#prerender) it marks the answer when the browser fails and the fetch running next to it was cut this way.
+Without this option, an HTML page cut by a timeout or a dropped connection is `partial: true` only when some of its body could be read. A page cut before that answers the same empty `html` as a complete empty page, with no mark, so a caller cannot tell a page that failed to arrive from one that has no content. With or without the option, such a cut does not mark a response that stopped before its headers, a response that is not HTML, or an HTTP error got throws on. Under [prerender](#prerender) it marks the answer when the browser fails and the fetch running next to it was cut this way.
 
 ##### maxBodySize
 
