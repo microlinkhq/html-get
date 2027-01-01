@@ -19,11 +19,11 @@ const createRequest = () => {
   return req
 }
 
-const respond = req => {
+const respond = (req, contentType = 'text/html; charset=utf-8') => {
   const res = new PassThrough()
   res.url = TARGET_URL
   res.statusCode = 200
-  res.headers = { 'content-type': 'text/html; charset=utf-8' }
+  res.headers = { 'content-type': contentType }
   res.request = { options: { followRedirect: true, throwHttpErrors: true } }
   req.emit('response', res)
   return res
@@ -44,6 +44,26 @@ test('recordHtmlBody keeps the bytes read before got fails and drops what it dra
   await readBytesThenFail(respond(req), '<p>read', ' drained</p>')
 
   t.is(readHtmlBody().toString(), '<p>read')
+})
+
+test('recordHtmlBody forgets an html response once a response that is not html follows it', async t => {
+  const req = createRequest()
+  const readHtmlBody = recordHtmlBody(req)
+
+  await readBytesThenFail(respond(req), '<p>first', '')
+  respond(req, 'text/plain')
+
+  t.is(readHtmlBody(), undefined)
+})
+
+test('recordHtmlBody drops the bytes of the html response before the last one', async t => {
+  const req = createRequest()
+  const readHtmlBody = recordHtmlBody(req)
+
+  await readBytesThenFail(respond(req), '<p>first', '')
+  await readBytesThenFail(respond(req), '<p>last', '')
+
+  t.is(readHtmlBody().toString(), '<p>last')
 })
 
 test('limitBody does not count what got drains after it fails', async t => {
