@@ -66,6 +66,18 @@ test('recordHtmlBody drops the bytes of the html response before the last one', 
   t.is(readHtmlBody().toString(), '<p>last')
 })
 
+test('recordHtmlBody ignores bytes the response before the last one sends late', async t => {
+  const req = createRequest()
+  const readHtmlBody = recordHtmlBody(req)
+
+  const first = respond(req)
+  await readBytesThenFail(respond(req), '<p>last', '')
+  first.write(Buffer.from('<p>late'))
+  await setImmediate()
+
+  t.is(readHtmlBody().toString(), '<p>last')
+})
+
 test('limitBody does not count what got drains after it fails', async t => {
   const req = createRequest()
   const limit = limitBody(req, TARGET_URL, { maxBodySize: 8 })
