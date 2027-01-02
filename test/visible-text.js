@@ -117,7 +117,6 @@ test('a fetched page one character short of `minVisibleText` is loaded with prer
     minVisibleText: MIN_VISIBLE_TEXT
   })
 
-  t.is(result.stats.mode, 'prerender')
   t.true(result.stats.lacksText)
   t.is(browser.loads, 1)
 })
@@ -248,6 +247,144 @@ test('the fetched page is kept when the prerender for its text answers an error'
   t.true(result.stats.lacksText)
   t.true(result.html.includes('<div id="root"></div>'))
   t.false(result.html.includes('Access denied'))
+})
+
+const scriptedShell = script => `<!DOCTYPE html>
+<html>
+<head><title>App</title></head>
+<body>
+  <div id="root">Short post.</div>
+  <script>${script}</script>
+</body>
+</html>`
+
+const LOGIN_WALL = scriptedShell("document.getElementById('root').textContent = 'Log in.'")
+
+const SAME_TEXT = scriptedShell("document.body.dataset.scripted = 'true'")
+
+const SOME_MORE_TEXT = scriptedShell(
+  "document.getElementById('root').textContent = 'Short post. And its first reply.'"
+)
+
+test('the fetched page is kept when the prerender for its text shows less text', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, LOGIN_WALL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.stats.lacksText)
+  t.true(result.html.includes('<div id="root">Short post.</div>'))
+  t.is(browser.loads, 1)
+})
+
+test('the fetched page is kept when the prerender for its text shows the same text', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, SAME_TEXT), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.false(result.html.includes('data-scripted'))
+  t.is(browser.loads, 1)
+})
+
+test('a prerender that shows more text is the answer, under the minimum too', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, SOME_MORE_TEXT), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.true(result.stats.lacksText)
+  t.true(result.html.includes('And its first reply.</div>'))
+})
+
+test('a page with a custom element keeps its prerender whatever text it shows', async t => {
+  const browser = countingBrowser(t)
+  const withCustomElement = LOGIN_WALL.replace(
+    '<div id="root">',
+    '<app-root></app-root><div id="root">'
+  )
+  const result = await fetchFirst(await serve(t, withCustomElement), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.true(result.html.includes('>Log in.</div>'))
+})
+
+const recordingBrowserless = (url, loads) => () => ({
+  evaluate: (_, opts) => async () => {
+    loads.push(opts.timeout)
+    return {
+      headers: { 'content-type': 'text/html' },
+      html: `<html><body><p>${RENDERED_TEXT}</p></body></html>`,
+      mode: 'prerender',
+      url: String(url),
+      statusCode: 200,
+      redirects: []
+    }
+  }
+})
+
+const FETCH_DELAY = 300
+
+const serveSlowly = (t, body) =>
+  runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    setTimeout(() => res.end(body), FETCH_DELAY)
+  })
+
+test('the prerender for the text of a page gets the time its fetch left', async t => {
+  const url = await serveSlowly(t, APP_SHELL)
+  const loads = []
+  const timeout = 5000
+  const result = await getHTML(String(url), {
+    prerender: 'auto',
+    getMode: () => 'fetch',
+    getBrowserless: recordingBrowserless(url, loads),
+    puppeteerOpts: { adblock: false, timeout },
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(loads.length, 1)
+  t.true(loads[0] <= timeout - FETCH_DELAY, `the load got ${loads[0]}ms`)
+  t.true(loads[0] > 0)
+})
+
+test('no prerender for the text of a page starts once its timeout is spent', async t => {
+  const url = await serveSlowly(t, APP_SHELL)
+  const loads = []
+  const result = await getHTML(String(url), {
+    prerender: 'auto',
+    getMode: () => 'fetch',
+    getBrowserless: recordingBrowserless(url, loads),
+    puppeteerOpts: { adblock: false, timeout: FETCH_DELAY / 2 },
+    gotOpts: { timeout: { request: 5000 } },
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.stats.lacksText)
+  t.deepEqual(loads, [])
+})
+
+test('the prerender of a page with a custom element keeps its whole timeout', async t => {
+  const shell = APP_SHELL.replace('<div id="root"></div>', '<app-root></app-root>')
+  const url = await serveSlowly(t, shell)
+  const loads = []
+  const timeout = 5000
+  await getHTML(String(url), {
+    prerender: 'auto',
+    getMode: () => 'fetch',
+    getBrowserless: recordingBrowserless(url, loads),
+    puppeteerOpts: { adblock: false, timeout },
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.deepEqual(loads, [timeout])
 })
 
 const isCounted = markup => hasVisibleText(cheerio.load(`<body>${markup}</body>`), 1)

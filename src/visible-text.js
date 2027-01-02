@@ -29,19 +29,21 @@ const isUnread = ({ name, attribs = {} }) => {
   return UNREAD_TAGS.has(name) || isHidden(name, attribs)
 }
 
-const hasVisibleText = ($, minLength) => {
+const visibleTextLength = ($, limit) => {
   let length = 0
   const pending = $('body').toArray()
   while (pending.length > 0) {
     const node = pending.pop()
     if (node.type === 'text') {
       length += node.data.replace(INVISIBLE_CHARACTERS, '').length
-      if (length >= minLength) return true
+      if (length >= limit) return limit
     } else if (node.children !== undefined && !isUnread(node)) {
       for (const child of node.children) pending.push(child)
     }
   }
-  return false
+  return length
 }
 
-module.exports = { hasVisibleText }
+const hasVisibleText = ($, minLength) => visibleTextLength($, minLength) >= minLength
+
+module.exports = { hasVisibleText, visibleTextLength }

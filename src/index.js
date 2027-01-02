@@ -24,7 +24,7 @@ const { withoutStyles } = require('./pdf/without-styles')
 const autoDomains = require('./auto-domains')
 const addHtml = require('./html')
 const readMarkedPage = require('./mark-hidden')
-const { hasVisibleText } = require('./visible-text')
+const { visibleTextLength } = require('./visible-text')
 
 const REQ_TIMEOUT = 8000
 
@@ -694,13 +694,20 @@ module.exports = PCancelable.fn(
     let { mode, html, $, ...payload } = await promise
 
     let shadowDOM = hasShadowDOM($)
-    const lacksText =
-      minVisibleText > 0 ? isHtmlPage && !hasVisibleText($, minVisibleText) : undefined
-    const needsBrowser = lacksText || (shadowDOM && (reqMode === 'fetch' || retryFailedPrerender))
+    const fetchedText =
+      minVisibleText > 0 && isHtmlPage ? visibleTextLength($, minVisibleText) : undefined
+    const lacksText = minVisibleText > 0 ? fetchedText < minVisibleText : undefined
+    const rendersForShadowDOM = shadowDOM && (reqMode === 'fetch' || retryFailedPrerender)
+    const rendersOnlyForText = lacksText && !rendersForShadowDOM
+    const renderOpts = rendersOnlyForText
+      ? { ...puppeteerOpts, timeout: (puppeteerOpts?.timeout ?? REQ_TIMEOUT) - duration() }
+      : puppeteerOpts
+    const hasTimeToRender = !rendersOnlyForText || renderOpts.timeout > 0
 
     if (
       mode === 'fetch' &&
-      needsBrowser &&
+      (lacksText || rendersForShadowDOM) &&
+      hasTimeToRender &&
       !isRenderedOverLimit &&
       !payload.errorHtml &&
       getBrowserless &&
@@ -715,7 +722,7 @@ module.exports = PCancelable.fn(
         maxBodySize,
         maxDocumentSize,
         mutool,
-        puppeteerOpts,
+        puppeteerOpts: renderOpts,
         rewriteUrls,
         rewriteHtml,
         toEncode
@@ -725,11 +732,12 @@ module.exports = PCancelable.fn(
       // Same rule as the prerender 4xx fetch fallback: challenge HTML is
       // still a successful prerender, so only replace a working fetch
       // when the retry is actually usable.
-      if (
+      const isUsable =
         prerenderResult.mode === 'prerender' &&
         prerenderResult.html &&
         prerenderResult.statusCode < 400
-      ) {
+      const showsMoreText = () => visibleTextLength(prerenderResult.$, minVisibleText) > fetchedText
+      if (isUsable && (!rendersOnlyForText || showsMoreText())) {
         ;({ mode, html, $, ...payload } = prerenderResult)
         shadowDOM = hasShadowDOM($)
       }
