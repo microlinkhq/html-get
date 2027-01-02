@@ -276,6 +276,10 @@ It's serialized `$ => ({ html: $.html() })` by default.
 
 An HTTP error the fetch got gives an `html` that holds none of the error page, so nothing is extracted from it. That is fetch mode, and prerender mode when the browser fails and the fetch running next to it got the error. A 404 is the exception: its page is the site's own answer, as prerender mode already returns it, so its body is the `html`. The body of any HTTP error, decoded the same way, is in `errorHtml`, for telling a block page (such as Cloudflare's "Sorry, you have been blocked") from a plain error. It holds a complete body only: it is missing when the error had no body, its body was over its size limit (`maxDocumentSize` for a document, `maxBodySize` otherwise), stopped arriving (a timeout or a dropped connection) or could not be decoded, or no answer arrived.
 
+## The cloud API solution
+
+If you don't want to run the browsers yourself, the [Microlink HTML API](https://microlink.io/html) returns the HTML of any URL after JavaScript runs. It [starts for free](https://microlink.io/free).
+
 ## License
 
 **html-get** © [Microlink](https://microlink.io), released under the [MIT](https://github.com/microlinkhq/html-get/blob/master/LICENSE.md) License.<br>
