@@ -15,7 +15,7 @@ const path = require('path')
 const os = require('os')
 
 const { getContentType } = require('./util')
-const { recordHtmlBody, limitBody } = require('./body')
+const { recordHtmlBody, lengthenDocument, limitBody } = require('./body')
 const { getOfficeFormat, isOfficeUrl } = require('./office')
 const { extractSafe, isPdf } = require('./pdf')
 const pageRequest = require('./page-request')
@@ -76,6 +76,7 @@ const fetch = PCancelable.fn(
   async (
     url,
     {
+      documentStallTimeout,
       documentTimeout,
       emptyCutIsPartial = false,
       getTemporalFile,
@@ -100,10 +101,12 @@ const fetch = PCancelable.fn(
     const reqTimeout = reflect ? timeout / 2 : timeout
     const startedAt = Date.now()
     let deadline = startedAt + reqTimeout
+    const documentDeadline =
+      Number.isFinite(documentTimeout) && documentTimeout > reqTimeout
+        ? startedAt + documentTimeout
+        : deadline
     const allowDocumentTime = () => {
-      if (Number.isFinite(documentTimeout) && documentTimeout > reqTimeout) {
-        deadline = startedAt + documentTimeout
-      }
+      deadline = documentDeadline
     }
     const conversion = new AbortController()
     const convertOpts = () => ({
@@ -134,6 +137,13 @@ const fetch = PCancelable.fn(
     })
     const readHtmlBody = recordHtmlBody(req)
     const bodyLimit = limitBody(req, url, { maxBodySize, maxDocumentSize, pandoc })
+    if (documentStallTimeout > 0 && documentDeadline > deadline) {
+      lengthenDocument(req, url, {
+        deadline: documentDeadline,
+        pandoc,
+        stallTimeout: documentStallTimeout
+      })
+    }
 
     try {
       const res = await req.response
@@ -515,6 +525,7 @@ const getContent = PCancelable.fn(
     url,
     mode,
     {
+      documentStallTimeout,
       documentTimeout,
       emptyCutIsPartial,
       getBrowserless,
@@ -544,6 +555,7 @@ const getContent = PCancelable.fn(
           pandoc,
           getTemporalFile,
           ...gotOpts,
+          documentStallTimeout,
           documentTimeout,
           emptyCutIsPartial,
           maxBodySize,
@@ -592,6 +604,7 @@ module.exports = PCancelable.fn(
   async (
     input,
     {
+      documentStallTimeout,
       documentTimeout,
       emptyCutIsPartial,
       encoding = 'utf-8',
@@ -628,6 +641,7 @@ module.exports = PCancelable.fn(
     let isRenderedOverLimit = false
 
     const promise = getContent(targetUrl, reqMode, {
+      documentStallTimeout,
       documentTimeout,
       emptyCutIsPartial,
       getBrowserless,

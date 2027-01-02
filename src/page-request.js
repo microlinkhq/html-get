@@ -41,6 +41,14 @@ const runBeforeError = async (error, hooks = []) => {
  * and later emits `response` once the body is read, too late to limit it, and a
  * got stream does not run `afterResponse` hooks. Failures go back to got through
  * `_beforeError`, as got's promise API does, so got alone decides what it retries.
+ *
+ * `lengthen` moves the time the request may take: when its timer ends, got reads
+ * `timeout.request` again and waits for what was added. It follows the bytes on the
+ * wire, since a zstd decoder is silent until a whole block arrives. It counts from
+ * got's `_startedAt`, which precedes the `request` event when the request function
+ * is async, as with `http2`. A retry copies the options, so it gets the fetch
+ * timeout back, counted from now so its hooks cannot carry it past the deadline,
+ * and none is waited for or started past it.
  */
 const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
@@ -48,8 +56,18 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   let { afterResponse = [] } = opts.hooks ?? {}
   let stream
   let aborting
+  let lengthenedUntil
+  const fetchTimeout = toGotOptions(opts).timeout?.request
 
   const stopWatchingSignal = () => aborting?.[Symbol.dispose]()
+
+  const retryOnlyBefore = (deadline, retry) => {
+    const { calculateDelay } = retry
+    retry.calculateDelay = async attempt => {
+      const delay = await calculateDelay(attempt)
+      return Date.now() + delay < deadline ? delay : 0
+    }
+  }
 
   const retryWith = async ({ preserveHooks, ...updatedOptions } = {}) => {
     throw Object.assign(new RetryError(stream), { hookRetry: { preserveHooks, updatedOptions } })
@@ -64,7 +82,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   req.resolvesWith = res => !throwHttpErrors || isResponseOk(res)
 
   req.response = new Promise((resolve, reject) => {
-    const rejectHttpError = async error =>
+    const rejectAfterHooks = async error =>
       reject(await runBeforeError(error, beforeError).catch(hookError => hookError))
 
     const finish = async (res, body) => {
@@ -82,6 +100,24 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       stopWatchingSignal()
       stream = nextStream
       const chunks = []
+      let wireResponse
+      nextStream.on('request', request => {
+        request.prependOnceListener('response', res => {
+          wireResponse = res
+        })
+      })
+      req.lengthen = ({ deadline, stallTimeout }) => {
+        if (!wireResponse) return
+        const { timeout, retry } = nextStream.options
+        lengthenedUntil = deadline
+        retryOnlyBefore(deadline, retry)
+        const waitForNextBytes = () => {
+          const until = Math.min(Date.now() + stallTimeout, deadline)
+          timeout.request = Math.max(timeout.request, until - nextStream._startedAt)
+        }
+        waitForNextBytes()
+        wireResponse.on('data', waitForNextBytes)
+      }
       nextStream.on('response', keepWireHeaders)
       for (const event of FORWARDED_EVENTS) {
         nextStream.on(event, (...args) => req.emit(event, ...args))
@@ -96,13 +132,20 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
         })
       })
       nextStream.on('retry', (retryCount, error, createRetryStream) => {
+        if (lengthenedUntil) {
+          const timeLeft = lengthenedUntil - Date.now()
+          if (timeLeft <= 0) return rejectAfterHooks(error)
+          nextStream.options.timeout.request = Math.min(fetchTimeout, timeLeft)
+        }
         const overrides = error.hookRetry && acceptHookRetry(error.hookRetry)
-        attempt(createRetryStream(overrides))
+        const retryStream = createRetryStream(overrides)
+        if (lengthenedUntil) retryStream._startedAt = Date.now()
+        attempt(retryStream)
       })
       nextStream.on('error', error => {
         if (!(error instanceof HTTPError)) return reject(error)
         if (!throwHttpErrors) return resolve(error.response)
-        rejectHttpError(error)
+        rejectAfterHooks(error)
       })
       nextStream.end()
     }

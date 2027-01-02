@@ -81,12 +81,32 @@ The target URL for getting the HTML markup.
 
 #### options
 
+##### documentStallTimeout
+
+Type: `number`<br>
+Default: none, the download stays within the fetch timeout
+
+The time, in milliseconds, that a PDF or office document may go without sending a byte. Setting it lets the download take up to [documentTimeout](#documenttimeout) once the response says it is a document, instead of stopping at the fetch timeout (`gotOpts.timeout`).
+
+```js
+getHTML(url, {
+  prerender: false,
+  gotOpts: { timeout: 9500 },
+  documentTimeout: 90000,
+  documentStallTimeout: 8000
+})
+```
+
+Here a page, or a server that sends no headers, is still cut at 9.5s. A PDF that keeps sending is read for up to 90s, its conversion included, and one that stops sending is cut 8s after its last byte, never before 9.5s.
+
+It does nothing without a `documentTimeout` longer than the fetch timeout, on an HTTP error got throws on, or in the fetch that runs next to a [prerender](#prerender). Once a download has been lengthened, a retry waits for its headers no longer than the fetch timeout, its hooks included, and none is waited for or started past the document timeout. A `timeout` set by the `afterResponse` hook that starts a retry is kept, even past that limit. Before a download is lengthened, got retries as it always does.
+
 ##### documentTimeout
 
 Type: `number`<br>
 Default: the fetch timeout (`gotOpts.timeout`)
 
-The time, in milliseconds from the start of the fetch, that a PDF or office document may take once its response says it is one. It covers mutool or pandoc, and the page by page image search. It only lengthens the fetch timeout, never shortens it. A non-finite document timeout leaves the deadline unchanged, as does a fetch timeout that is not a number. The download itself stays within the fetch timeout.
+The time, in milliseconds from the start of the fetch, that a PDF or office document may take once its response says it is one. It covers mutool or pandoc, and the page by page image search. It only lengthens the fetch timeout, never shortens it. A non-finite document timeout leaves the deadline unchanged, as does a fetch timeout that is not a number. The download itself stays within the fetch timeout, unless [documentStallTimeout](#documentstalltimeout) is set.
 
 A caller that keeps the fetch short to retry a blocked page elsewhere can still let a document convert: a 151MB scanned PDF of 688 pages downloads in 2.7s and takes mutool 6.3s, more than a 9.5s fetch timeout leaves.
 

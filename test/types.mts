@@ -9,7 +9,7 @@ import type {
   Mutool
 } from '../index.js'
 
-const options: HtmlGetOptions = { prerender: false, rewriteUrls: true, pandoc: false, documentTimeout: 60000, emptyCutIsPartial: true, retryFailedPrerender: false }
+const options: HtmlGetOptions = { prerender: false, rewriteUrls: true, pandoc: false, documentStallTimeout: 8000, documentTimeout: 60000, emptyCutIsPartial: true, retryFailedPrerender: false }
 const request = getHTML('https://example.com', options)
 request.cancel()
 const result: HtmlGetResult = await request
@@ -19,7 +19,7 @@ const shadowDOM: boolean = result.stats.shadowDOM
 const partial: true | undefined = result.partial
 const errorHtml: string | undefined = result.errorHtml
 
-const contentOptions: GetContentOptions = { mutool: false, documentTimeout: 60000, emptyCutIsPartial: true, maxPdfPages: 20, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
+const contentOptions: GetContentOptions = { mutool: false, documentStallTimeout: 8000, documentTimeout: 60000, emptyCutIsPartial: true, maxPdfPages: 20, toEncode: (content: Uint8Array) => new TextDecoder().decode(content) }
 const content: HtmlGetContent = await getHTML.getContent('https://example.com', 'fetch', contentOptions)
 const title: string = content.$('title').text()
 
@@ -60,6 +60,9 @@ getHTML('https://example.com', { maxPdfPages: 20 })
 
 // @ts-expect-error maxPdfPages is a number of pages
 getHTML('https://example.com', { maxPdfPages: '20' })
+
+// @ts-expect-error documentStallTimeout is a number of milliseconds
+getHTML('https://example.com', { documentStallTimeout: '8s' })
 
 // @ts-expect-error documentTimeout is a number of milliseconds
 getHTML('https://example.com', { documentTimeout: '60s' })
