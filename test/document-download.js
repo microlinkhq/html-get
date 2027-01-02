@@ -293,11 +293,16 @@ for (const [name, headers, retry] of [
       for (const [header, value] of Object.entries(headers)) res.setHeader(header, value)
       res.write('%PDF-1.4')
     })
+    const errors = []
     const { elapsed } = await download(url, {
       documentTimeout,
       documentStallTimeout,
-      gotOpts: { retry }
+      gotOpts: { retry, hooks: recordErrors(errors) }
     })
+    t.deepEqual(
+      errors.map(({ code }) => code),
+      ['ETIMEDOUT']
+    )
     t.is(requests.length, 1)
     t.true(elapsed < documentTimeout + FETCH_TIMEOUT)
   })
