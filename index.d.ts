@@ -56,6 +56,8 @@ declare namespace htmlGet {
    * Options for html-get
    */
   interface HtmlGetOptions {
+    /** With `minVisibleText`: asked about the page a browser loaded only for its text, once it shows more visible text than the fetched one; the fetched page stays the answer unless it returns, or resolves to, a truthy value, and its error rejects the request (default: it is accepted) */
+    acceptRenderedText?: (rendered: HtmlGetContent) => boolean | Promise<boolean>
     /** Milliseconds a PDF or office document may go without sending a byte; setting it lets the download take up to `documentTimeout` instead of the fetch timeout (default: the download stays within the fetch timeout) */
     documentStallTimeout?: number
     /** Finite milliseconds from the start of the fetch a PDF or office document may take, when longer than the fetch timeout */

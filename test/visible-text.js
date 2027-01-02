@@ -1,5 +1,6 @@
 'use strict'
 
+const { setTimeout: sleep } = require('timers/promises')
 const { getBrowserContext, runServer, test } = require('./helpers')
 const cheerio = require('cheerio')
 
@@ -10,6 +11,8 @@ const getHTML = require('..')
 const MIN_VISIBLE_TEXT = 100
 
 const AMPLE_TIMEOUT = 30000
+
+const SHORT_TIMEOUT = 5000
 
 const puppeteerTimeout = timeout => ({ puppeteerOpts: { adblock: false, timeout } })
 
@@ -332,6 +335,103 @@ const renderedPayload = url => ({
   redirects: []
 })
 
+const askedAbout = answer => {
+  const asked = []
+  const acceptRenderedText = rendered => {
+    asked.push(rendered)
+    return answer
+  }
+  return { asked, acceptRenderedText }
+}
+
+test('a prerender for the text of a page that `acceptRenderedText` refuses keeps the fetched page', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(false)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.stats.lacksText)
+  t.true(result.html.includes('<div id="root"></div>'))
+  t.is(browser.loads, 1)
+  t.is(asked.length, 1)
+})
+
+test('a prerender for the text of a page that `acceptRenderedText` accepts later is the answer', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText: async () => true
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.true(result.html.includes('Rendered by the app.'))
+})
+
+test('a prerender for the text of a page that `acceptRenderedText` refuses later keeps the fetched page', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText: async () => false
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.html.includes('<div id="root"></div>'))
+})
+
+test('`acceptRenderedText` is asked about the loaded page', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(true)
+  const url = await serve(t, APP_SHELL)
+  await fetchFirst(url, browser, { minVisibleText: MIN_VISIBLE_TEXT, acceptRenderedText })
+
+  const [rendered] = asked
+  t.is(rendered.url, String(url))
+  t.is(rendered.statusCode, 200)
+  t.is(rendered.headers['content-type'], 'text/html')
+  t.deepEqual(rendered.redirects, [])
+  t.true(rendered.html.includes('Rendered by the app.'))
+  t.true(rendered.$('#root p').text().startsWith('Rendered by the app.'))
+})
+
+test('`acceptRenderedText` is not asked about a prerender that shows no more text', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(true)
+  const result = await fetchFirst(await serve(t, SAME_TEXT), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.is(browser.loads, 1)
+  t.is(asked.length, 0)
+})
+
+test('`acceptRenderedText` is not asked about a page loaded for its custom element', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(false)
+  const result = await fetchFirst(await serve(t, CUSTOM_ELEMENT_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(asked.length, 0)
+})
+
+test('`acceptRenderedText` is not asked without `minVisibleText`', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(false)
+  const result = await fetchFirst(await serve(t, CUSTOM_ELEMENT_SHELL), browser, {
+    acceptRenderedText
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(asked.length, 0)
+})
+
 const recordingBrowserless = (url, loads) => () => ({
   evaluate: (_, opts) => async () => {
     loads.push(opts.timeout)
@@ -407,6 +507,60 @@ const failingBrowserless = stubBrowserless(async () => {
 
 const slowBrowserless = (url, delay) =>
   stubBrowserless(() => new Promise(resolve => setTimeout(resolve, delay, renderedPayload(url))))
+
+const answering = statusCode => url =>
+  stubBrowserless(async () => ({ ...renderedPayload(url), statusCode }))
+
+const UNUSABLE_LOADS = [
+  ['answers a 403', answering(403)],
+  ['answers a 503', answering(503)],
+  ['fails', () => failingBrowserless],
+  ['outlives its timeout', () => stubBrowserless(() => NEVER)]
+]
+
+for (const [outcome, getBrowserless] of UNUSABLE_LOADS) {
+  test(`\`acceptRenderedText\` is not asked about a prerender that ${outcome}`, async t => {
+    const url = await serve(t, APP_SHELL)
+    const { asked, acceptRenderedText } = askedAbout(true)
+    const result = await fetchWithStub(url, getBrowserless(url), {
+      ...puppeteerTimeout(SHORT_TIMEOUT),
+      acceptRenderedText
+    })
+
+    t.is(result.stats.mode, 'fetch')
+    t.is(result.statusCode, 200)
+    t.is(asked.length, 0)
+  })
+}
+
+test('the time `acceptRenderedText` takes is not part of the prerender timeout', async t => {
+  const url = await serve(t, APP_SHELL)
+  const result = await fetchWithStub(url, recordingBrowserless(url, []), {
+    ...puppeteerTimeout(SHORT_TIMEOUT),
+    acceptRenderedText: () => sleep(SHORT_TIMEOUT * 1.5, true)
+  })
+
+  t.is(result.stats.mode, 'prerender')
+})
+
+const FAILURES = [
+  [
+    'throws',
+    () => {
+      throw new Error('refused to judge')
+    }
+  ],
+  ['rejects', () => Promise.reject(new Error('refused to judge'))]
+]
+
+for (const [failure, acceptRenderedText] of FAILURES) {
+  test(`the request is rejected when \`acceptRenderedText\` ${failure}`, async t => {
+    const url = await serve(t, APP_SHELL)
+    await t.throwsAsync(fetchWithStub(url, recordingBrowserless(url, []), { acceptRenderedText }), {
+      message: 'refused to judge'
+    })
+  })
+}
 
 for (const [name, getBrowserless] of [
   ['a browser that never arrives', () => NEVER],
