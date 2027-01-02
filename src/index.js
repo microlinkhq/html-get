@@ -71,7 +71,6 @@ const describeAttempts = error => {
 const isWholeHtmlPage = ({ headers, statusCode }, html) => {
   const contentType = getContentType(headers)
   return (
-    statusCode >= 200 &&
     statusCode < 300 &&
     statusCode !== PARTIAL_CONTENT &&
     (contentType === undefined ? SNIFFED_AS_HTML.test(html) : HTML_TYPES.has(contentType))
