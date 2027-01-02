@@ -1,6 +1,7 @@
 'use strict'
 
 const { createGzip, constants, zstdCompressSync } = require('zlib')
+const http = require('http')
 const fs = require('fs')
 
 const { runServer, test } = require('./helpers')
@@ -265,4 +266,56 @@ test('a pdf cut at the document timeout is not asked for again', async t => {
     errors.map(({ code }) => code),
     ['ETIMEDOUT']
   )
+})
+
+test('a slow connection setup does not shorten the stall timeout', async t => {
+  const { url } = await serve(t, PDF)
+  const setupTime = 600
+  const request = async (...args) => {
+    await new Promise(resolve => setTimeout(resolve, setupTime))
+    return http.request(...args)
+  }
+  const { body } = await download(url, {
+    documentStallTimeout: setupTime / 2,
+    gotOpts: { request, timeout: setupTime + FETCH_TIMEOUT }
+  })
+  t.is(body, WHOLE_BODY)
+})
+
+for (const [name, headers, retry] of [
+  ['its backoff', {}, { limit: 1, backoffLimit: SOON * 2, calculateDelay: () => SOON * 2 }],
+  ['its retry-after header', { 'retry-after': '1' }, { limit: 1 }]
+]) {
+  test(`a stalled pdf does not wait for ${name} past the document timeout`, async t => {
+    const documentStallTimeout = 1500
+    const documentTimeout = 2000
+    const { url, requests } = await serve(t, PDF, res => {
+      for (const [header, value] of Object.entries(headers)) res.setHeader(header, value)
+      res.write('%PDF-1.4')
+    })
+    const { elapsed } = await download(url, {
+      documentTimeout,
+      documentStallTimeout,
+      gotOpts: { retry }
+    })
+    t.is(requests.length, 1)
+    t.true(elapsed < documentTimeout + FETCH_TIMEOUT)
+  })
+}
+
+test('no retry starts when its hooks end past the document timeout', async t => {
+  const { url, requests } = await serve(t, PDF, res => {
+    res.write('%PDF-1.4', () => res.socket.destroy())
+  })
+  const documentTimeout = 2500
+  await download(url, {
+    documentTimeout,
+    gotOpts: {
+      retry: { limit: 1, backoffLimit: 1, noise: 0 },
+      hooks: {
+        beforeRetry: [() => new Promise(resolve => setTimeout(resolve, documentTimeout))]
+      }
+    }
+  })
+  t.is(requests.length, 1)
 })

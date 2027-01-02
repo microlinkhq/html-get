@@ -44,9 +44,10 @@ const runBeforeError = async (error, hooks = []) => {
  *
  * `lengthen` moves the time the request may take: when its timer ends, got reads
  * `timeout.request` again and waits for what was added. It follows the bytes on the
- * wire, since a zstd decoder is silent until a whole block arrives. A retry copies
- * the options, so it gets the fetch timeout back, and none starts once the deadline
- * passed.
+ * wire, since a zstd decoder is silent until a whole block arrives. It counts from
+ * got's `_startedAt`, which precedes the `request` event when the request function
+ * is async, as with `http2`. A retry copies the options, so it gets the fetch
+ * timeout back, and none is waited for or started past the deadline.
  */
 const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
@@ -57,6 +58,14 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   let lengthened
 
   const stopWatchingSignal = () => aborting?.[Symbol.dispose]()
+
+  const retryOnlyBefore = (deadline, retry) => {
+    const { calculateDelay } = retry
+    retry.calculateDelay = async attempt => {
+      const delay = await calculateDelay(attempt)
+      return Date.now() + delay < deadline ? delay : 0
+    }
+  }
 
   const retryWith = async ({ preserveHooks, ...updatedOptions } = {}) => {
     throw Object.assign(new RetryError(stream), { hookRetry: { preserveHooks, updatedOptions } })
@@ -89,21 +98,22 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       stopWatchingSignal()
       stream = nextStream
       const chunks = []
-      let startedAt
       let wireResponse
       nextStream.on('request', request => {
-        startedAt ??= Date.now()
         request.prependOnceListener('response', res => {
           wireResponse = res
         })
       })
       req.lengthen = ({ deadline, stallTimeout }) => {
         if (!wireResponse) return
-        const { timeout } = nextStream.options
-        lengthened ??= { deadline, fetchTimeout: timeout.request }
+        const { timeout, retry } = nextStream.options
+        if (!lengthened) {
+          lengthened = { deadline, fetchTimeout: timeout.request }
+          retryOnlyBefore(deadline, retry)
+        }
         const waitForNextBytes = () => {
           const until = Math.min(Date.now() + stallTimeout, deadline)
-          timeout.request = Math.max(timeout.request, until - startedAt)
+          timeout.request = Math.max(timeout.request, until - nextStream._startedAt)
         }
         waitForNextBytes()
         wireResponse.on('data', waitForNextBytes)
