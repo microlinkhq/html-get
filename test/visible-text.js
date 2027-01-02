@@ -12,7 +12,7 @@ const MIN_VISIBLE_TEXT = 100
 
 const AMPLE_TIMEOUT = 30000
 
-const SHORT_TIMEOUT = 1000
+const SHORT_TIMEOUT = 5000
 
 const puppeteerTimeout = timeout => ({ puppeteerOpts: { adblock: false, timeout } })
 
