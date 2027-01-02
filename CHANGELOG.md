@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 3.3.0 (2027-01-02)
+
+
+### Features
+
+* **fetch:** let a document download past the fetch timeout ([#369](https://github.com/microlinkhq/html-get/issues/369)) ([f40d2fc](https://github.com/microlinkhq/html-get/commit/f40d2fc5197c59a54f514086f7dc48c862eafae9))
+
 ## 3.2.0 (2027-01-01)
 
 
