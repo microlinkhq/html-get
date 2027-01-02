@@ -41,6 +41,10 @@ const runBeforeError = async (error, hooks = []) => {
  * and later emits `response` once the body is read, too late to limit it, and a
  * got stream does not run `afterResponse` hooks. Failures go back to got through
  * `_beforeError`, as got's promise API does, so got alone decides what it retries.
+ *
+ * `lengthen` moves the time the request may take: when its timer ends, got reads
+ * `timeout.request` again and waits for what was added. A retry copies the options,
+ * so it gets the fetch timeout back, and none starts once the deadline passed.
  */
 const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
@@ -48,6 +52,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   let { afterResponse = [] } = opts.hooks ?? {}
   let stream
   let aborting
+  let lengthened
 
   const stopWatchingSignal = () => aborting?.[Symbol.dispose]()
 
@@ -64,7 +69,7 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   req.resolvesWith = res => !throwHttpErrors || isResponseOk(res)
 
   req.response = new Promise((resolve, reject) => {
-    const rejectHttpError = async error =>
+    const rejectAfterHooks = async error =>
       reject(await runBeforeError(error, beforeError).catch(hookError => hookError))
 
     const finish = async (res, body) => {
@@ -81,7 +86,13 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
     const attempt = nextStream => {
       stopWatchingSignal()
       stream = nextStream
+      const startedAt = Date.now()
       const chunks = []
+      req.lengthen = ({ until, deadline }) => {
+        const { timeout } = nextStream.options
+        lengthened ??= { deadline, fetchTimeout: timeout.request }
+        timeout.request = Math.max(timeout.request, until - startedAt)
+      }
       nextStream.on('response', keepWireHeaders)
       for (const event of FORWARDED_EVENTS) {
         nextStream.on(event, (...args) => req.emit(event, ...args))
@@ -96,13 +107,18 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
         })
       })
       nextStream.on('retry', (retryCount, error, createRetryStream) => {
+        if (lengthened) {
+          const timeLeft = lengthened.deadline - Date.now()
+          if (timeLeft <= 0) return rejectAfterHooks(error)
+          nextStream.options.timeout.request = Math.min(lengthened.fetchTimeout, timeLeft)
+        }
         const overrides = error.hookRetry && acceptHookRetry(error.hookRetry)
         attempt(createRetryStream(overrides))
       })
       nextStream.on('error', error => {
         if (!(error instanceof HTTPError)) return reject(error)
         if (!throwHttpErrors) return resolve(error.response)
-        rejectHttpError(error)
+        rejectAfterHooks(error)
       })
       nextStream.end()
     }

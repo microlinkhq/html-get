@@ -1,0 +1,232 @@
+'use strict'
+
+const { createGzip, constants } = require('zlib')
+const fs = require('fs')
+
+const { runServer, test } = require('./helpers')
+const getHTML = require('..')
+
+const PDF = 'application/pdf'
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+const FETCH_TIMEOUT = 400
+const CHUNK_INTERVAL = 50
+const SLOW_DOWNLOAD_CHUNKS = 20
+const LONG_TIMEOUT = 60000
+const SOON = 10000
+
+const CHUNKS = Array.from(
+  { length: SLOW_DOWNLOAD_CHUNKS },
+  (_, index) => `${index === 0 ? '%PDF-1.4' : ''} chunk-${index}`
+)
+const WHOLE_BODY = CHUNKS.join('')
+
+const trickle = (res, { chunks = CHUNKS, interval = CHUNK_INTERVAL, onEnd } = {}) => {
+  const pending = [...chunks]
+  res.write(pending.shift())
+  const timer = setInterval(() => {
+    if (pending.length > 0) return res.write(pending.shift())
+    clearInterval(timer)
+    if (onEnd) onEnd(res)
+    else res.end()
+  }, interval)
+  res.on('close', () => clearInterval(timer))
+}
+
+const PAST_EVERY_TIMEOUT = Array.from({ length: (SOON * 1.5) / CHUNK_INTERVAL }, () => '%PDF-1.4')
+
+const trickleForLong = res => trickle(res, { chunks: PAST_EVERY_TIMEOUT })
+
+const serve = async (t, contentType, send = trickle) => {
+  const requests = []
+  const url = await runServer(t, (req, res) => {
+    requests.push(req.url)
+    res.setHeader('content-type', contentType)
+    send(res, requests.length, req)
+  })
+  return { url: String(url), requests }
+}
+
+const recordErrors = errors => ({
+  beforeError: [
+    error => {
+      errors.push(error)
+      return error
+    }
+  ]
+})
+
+const download = async (url, { gotOpts, ...opts } = {}) => {
+  let body
+  const started = Date.now()
+  const result = await getHTML(url, {
+    prerender: false,
+    documentTimeout: LONG_TIMEOUT,
+    documentStallTimeout: LONG_TIMEOUT,
+    gotOpts: { timeout: FETCH_TIMEOUT, retry: { limit: 0 }, ...gotOpts },
+    mutool: async args => {
+      body = fs.readFileSync(args.split(' ').at(-1), 'utf8')
+      return { stdout: '<p>converted</p>' }
+    },
+    pandoc: async (format, filepath) => {
+      body = fs.readFileSync(filepath, 'utf8')
+      return '<p>converted</p>'
+    },
+    ...opts
+  })
+  return { ...result, body, elapsed: Date.now() - started }
+}
+
+test('a pdf slower than the fetch timeout is read whole', async t => {
+  const { url } = await serve(t, PDF)
+  const { body, html, statusCode, elapsed } = await download(url)
+  t.true(elapsed > FETCH_TIMEOUT)
+  t.is(statusCode, 200)
+  t.is(body, WHOLE_BODY)
+  t.true(html.includes('converted'))
+})
+
+test('an office document slower than the fetch timeout is read whole', async t => {
+  const { url } = await serve(t, XLSX)
+  const { body, html } = await download(url)
+  t.is(body, WHOLE_BODY)
+  t.true(html.includes('converted'))
+})
+
+test('a compressed pdf slower than the fetch timeout is read whole', async t => {
+  const { url } = await serve(t, PDF, res => {
+    res.setHeader('content-encoding', 'gzip')
+    const gzip = createGzip({ flush: constants.Z_SYNC_FLUSH })
+    gzip.pipe(res)
+    trickle(gzip)
+  })
+  t.is((await download(url)).body, WHOLE_BODY)
+})
+
+test('a slow pdf behind a redirect is read whole', async t => {
+  const { url } = await serve(t, PDF, (res, _, req) => {
+    if (req.url === '/file.pdf') return trickle(res)
+    res.writeHead(302, { location: '/file.pdf' })
+    res.end()
+  })
+  t.is((await download(url)).body, WHOLE_BODY)
+})
+
+test('a pdf that stalls is cut after the stall timeout', async t => {
+  const { url } = await serve(t, PDF, res => trickle(res, { onEnd: () => {} }))
+  const { body, statusCode, elapsed } = await download(url, { documentStallTimeout: 500 })
+  t.is(body, undefined)
+  t.is(statusCode, 200)
+  t.true(elapsed >= CHUNK_INTERVAL * SLOW_DOWNLOAD_CHUNKS)
+  t.true(elapsed < SOON)
+})
+
+test('a pdf too slow for the document timeout is cut at the document timeout', async t => {
+  const { url } = await serve(t, PDF, trickleForLong)
+  const { body, elapsed } = await download(url, { documentTimeout: FETCH_TIMEOUT * 3 })
+  t.is(body, undefined)
+  t.true(elapsed >= FETCH_TIMEOUT * 3)
+  t.true(elapsed < SOON)
+})
+
+test('a stall timeout never shortens the fetch timeout', async t => {
+  const { url } = await serve(t, PDF, res =>
+    trickle(res, { chunks: ['%PDF-1.4', ' end'], interval: 500 })
+  )
+  const { body } = await download(url, {
+    documentStallTimeout: 50,
+    gotOpts: { timeout: SOON }
+  })
+  t.is(body, '%PDF-1.4 end')
+})
+
+test('a pdf that stalls early is cut at the fetch timeout, and its error says so', async t => {
+  const { url } = await serve(t, PDF, res => res.write('%PDF-1.4'))
+  const errors = []
+  const { elapsed } = await download(url, {
+    documentStallTimeout: 50,
+    gotOpts: { hooks: recordErrors(errors) }
+  })
+  t.true(elapsed < SOON)
+  t.deepEqual(
+    errors.map(({ message }) => message),
+    [`Timeout awaiting 'request' for ${FETCH_TIMEOUT}ms`]
+  )
+})
+
+test('without a stall timeout a slow pdf is cut at the fetch timeout', async t => {
+  const { url } = await serve(t, PDF)
+  const { body } = await download(url, { documentStallTimeout: undefined })
+  t.is(body, undefined)
+})
+
+test('a page that is not a document is cut at the fetch timeout', async t => {
+  const { url } = await serve(t, 'text/html', trickleForLong)
+  const { partial, elapsed } = await download(url)
+  t.true(partial)
+  t.true(elapsed < SOON)
+})
+
+test('a pdf that sends no headers is cut at the fetch timeout', async t => {
+  const { url } = await serve(t, PDF, () => {})
+  const { statusCode, elapsed } = await download(url)
+  t.is(statusCode, undefined)
+  t.true(elapsed < SOON)
+})
+
+test('an http error that is a pdf is cut at the fetch timeout', async t => {
+  const { url } = await serve(t, PDF, res => {
+    res.statusCode = 404
+    trickleForLong(res)
+  })
+  const { elapsed } = await download(url)
+  t.true(elapsed < SOON)
+})
+
+test('a retry waits for its headers no longer than the fetch timeout', async t => {
+  const { url, requests } = await serve(t, PDF, (res, attempt) => {
+    if (attempt === 1) res.write('%PDF-1.4', () => res.socket.destroy())
+  })
+  const { elapsed } = await download(url, { gotOpts: { retry: { limit: 1 } } })
+  t.is(requests.length, 2)
+  t.true(elapsed < SOON)
+})
+
+test('retries of a dropped pdf end at the document timeout', async t => {
+  const { url, requests } = await serve(t, PDF, (res, attempt) => {
+    if (attempt > 1) return
+    res.write('%PDF-1.4')
+    setTimeout(() => res.socket.destroy(), 1500)
+  })
+  const { elapsed } = await download(url, {
+    documentTimeout: 2200,
+    gotOpts: { timeout: 2000, retry: { limit: 2, backoffLimit: 1, noise: 0 } }
+  })
+  t.is(requests.length, 2)
+  t.true(elapsed < 3000)
+})
+
+test('a dropped pdf is read by its retry', async t => {
+  const { url, requests } = await serve(t, PDF, (res, attempt) => {
+    if (attempt === 1) res.write('%PDF-1.4', () => res.socket.destroy())
+    else trickle(res)
+  })
+  const { body } = await download(url, { gotOpts: { retry: { limit: 1 } } })
+  t.is(requests.length, 2)
+  t.is(body, WHOLE_BODY)
+})
+
+test('a pdf cut at the document timeout is not asked for again', async t => {
+  const { url, requests } = await serve(t, PDF, trickleForLong)
+  const errors = []
+  const { statusCode } = await download(url, {
+    documentTimeout: FETCH_TIMEOUT * 2,
+    gotOpts: { retry: { limit: 2 }, hooks: recordErrors(errors) }
+  })
+  t.is(requests.length, 1)
+  t.is(statusCode, 200)
+  t.deepEqual(
+    errors.map(({ code }) => code),
+    ['ETIMEDOUT']
+  )
+})

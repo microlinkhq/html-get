@@ -61,4 +61,13 @@ const limitBody = (req, url, { maxBodySize, maxDocumentSize, pandoc }) => {
   return limit
 }
 
-module.exports = { recordHtmlBody, limitBody }
+const lengthenDocument = (req, url, { deadline, pandoc, stallTimeout }) =>
+  req.on('response', res => {
+    if (!isDocument(res, url, pandoc) || !req.resolvesWith(res)) return
+    const waitForNextBytes = () =>
+      req.lengthen({ until: Math.min(Date.now() + stallTimeout, deadline), deadline })
+    waitForNextBytes()
+    onBytesReadBeforeError(res, waitForNextBytes)
+  })
+
+module.exports = { recordHtmlBody, lengthenDocument, limitBody }

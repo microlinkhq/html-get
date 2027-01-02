@@ -54,6 +54,8 @@ declare namespace htmlGet {
    * Options for html-get
    */
   interface HtmlGetOptions {
+    /** Milliseconds a PDF or office document may go without sending a byte; setting it lets the download take up to `documentTimeout` instead of the fetch timeout (default: the download stays within the fetch timeout) */
+    documentStallTimeout?: number
     /** Finite milliseconds from the start of the fetch a PDF or office document may take, when longer than the fetch timeout */
     documentTimeout?: number
     /** Mark an HTML page partial when its body stopped arriving before any of it could be read (default: false) */
@@ -97,6 +99,7 @@ declare namespace htmlGet {
   interface GetContentOptions
     extends Pick<
       HtmlGetOptions,
+      | 'documentStallTimeout'
       | 'documentTimeout'
       | 'emptyCutIsPartial'
       | 'getBrowserless'
