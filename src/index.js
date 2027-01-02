@@ -101,6 +101,7 @@ const fetch = PCancelable.fn(
       maxDocumentSize,
       maxPdfPages,
       mutool,
+      onHtmlPage,
       pandoc,
       reflect = false,
       timeout = REQ_TIMEOUT,
@@ -241,12 +242,13 @@ const fetch = PCancelable.fn(
           : res.body.toString()
       })()
 
+      if (!asDocument && isWholeHtmlPage(res, html)) onHtmlPage?.()
+
       return {
         headers: res.headers,
         html,
         pdfMeta,
         converted: asDocument,
-        isHtmlPage: !asDocument && isWholeHtmlPage(res, html),
         mode: 'fetch',
         url: res.url,
         statusCode: res.statusCode,
@@ -554,6 +556,7 @@ const getContent = PCancelable.fn(
       maxDocumentSize,
       maxPdfPages,
       mutool,
+      onHtmlPage,
       onRenderedOverLimit,
       pandoc,
       puppeteerOpts,
@@ -570,6 +573,7 @@ const getContent = PCancelable.fn(
           headers,
           toEncode,
           mutool,
+          onHtmlPage,
           pandoc,
           getTemporalFile,
           ...gotOpts,
@@ -658,6 +662,7 @@ module.exports = PCancelable.fn(
 
     const duration = timeSpan()
     let isRenderedOverLimit = false
+    let isHtmlPage = false
 
     const promise = getContent(targetUrl, reqMode, {
       documentStallTimeout,
@@ -671,6 +676,9 @@ module.exports = PCancelable.fn(
       maxDocumentSize,
       maxPdfPages,
       mutool,
+      onHtmlPage: () => {
+        isHtmlPage = true
+      },
       onRenderedOverLimit: () => {
         isRenderedOverLimit = true
       },
@@ -683,13 +691,11 @@ module.exports = PCancelable.fn(
 
     onCancel(() => promise.cancel())
 
-    let { mode, html, $, isHtmlPage, ...payload } = await promise
+    let { mode, html, $, ...payload } = await promise
 
     let shadowDOM = hasShadowDOM($)
     const lacksText =
-      minVisibleText > 0
-        ? reqMode === 'fetch' && Boolean(isHtmlPage) && !hasVisibleText($, minVisibleText)
-        : undefined
+      minVisibleText > 0 ? isHtmlPage && !hasVisibleText($, minVisibleText) : undefined
     const needsBrowser = lacksText || (shadowDOM && (reqMode === 'fetch' || retryFailedPrerender))
 
     if (

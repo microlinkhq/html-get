@@ -383,3 +383,12 @@ test('a converted document with no content-type is not loaded with prerender', a
   t.false('isHtmlPage' in result)
   t.is(browser.loads, 0)
 })
+
+test('`getContent` returns nothing about the visible text', async t => {
+  const url = await serve(t, APP_SHELL)
+  const content = await getHTML.getContent(String(url), 'fetch', {
+    toEncode: body => String(body)
+  })
+
+  t.false('isHtmlPage' in content)
+})
