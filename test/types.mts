@@ -9,7 +9,7 @@ import type {
   Mutool
 } from '../index.js'
 
-const options: HtmlGetOptions = { prerender: false, rewriteUrls: true, pandoc: false, documentStallTimeout: 8000, documentTimeout: 60000, emptyCutIsPartial: true, retryFailedPrerender: false }
+const options: HtmlGetOptions = { prerender: false, rewriteUrls: true, pandoc: false, documentStallTimeout: 8000, documentTimeout: 60000, emptyCutIsPartial: true, retryFailedPrerender: false, minVisibleText: 400 }
 const request = getHTML('https://example.com', options)
 request.cancel()
 const result: HtmlGetResult = await request

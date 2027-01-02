@@ -24,6 +24,7 @@ const { withoutStyles } = require('./pdf/without-styles')
 const autoDomains = require('./auto-domains')
 const addHtml = require('./html')
 const readMarkedPage = require('./mark-hidden')
+const { hasVisibleText } = require('./visible-text')
 
 const REQ_TIMEOUT = 8000
 
@@ -32,6 +33,13 @@ const ABORT_TYPES = ['image', 'stylesheet', 'font']
 const PDF_SIZE_TRESHOLD = 150 * 1024 // 150kb
 
 const NOT_FOUND = 404
+
+const PARTIAL_CONTENT = 206
+
+const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml'])
+
+const SNIFFED_AS_HTML =
+  /^\s*<(?:!--|(?:!doctype html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p)[\s>])/i
 
 const WITHOUT_IMAGES = '-O preserve-images=no'
 
@@ -60,6 +68,15 @@ const describeAttempts = error => {
   return errors ? { errors } : {}
 }
 
+const isWholeHtmlPage = ({ headers, statusCode }, html) => {
+  const contentType = getContentType(headers)
+  return (
+    statusCode < 300 &&
+    statusCode !== PARTIAL_CONTENT &&
+    (contentType === undefined ? SNIFFED_AS_HTML.test(html) : HTML_TYPES.has(contentType))
+  )
+}
+
 const encodeBody = async (body, res, toEncode) => {
   if (body.length === 0) return
   try {
@@ -84,6 +101,7 @@ const fetch = PCancelable.fn(
       maxDocumentSize,
       maxPdfPages,
       mutool,
+      onHtmlPage,
       pandoc,
       reflect = false,
       timeout = REQ_TIMEOUT,
@@ -223,6 +241,8 @@ const fetch = PCancelable.fn(
           ? await toEncode(res.body, res.headers['content-type'])
           : res.body.toString()
       })()
+
+      if (!asDocument && isWholeHtmlPage(res, html)) onHtmlPage?.()
 
       return {
         headers: res.headers,
@@ -536,6 +556,7 @@ const getContent = PCancelable.fn(
       maxDocumentSize,
       maxPdfPages,
       mutool,
+      onHtmlPage,
       onRenderedOverLimit,
       pandoc,
       puppeteerOpts,
@@ -552,6 +573,7 @@ const getContent = PCancelable.fn(
           headers,
           toEncode,
           mutool,
+          onHtmlPage,
           pandoc,
           getTemporalFile,
           ...gotOpts,
@@ -616,6 +638,7 @@ module.exports = PCancelable.fn(
       maxBodySize,
       maxDocumentSize,
       maxPdfPages,
+      minVisibleText,
       mutool = defaultMutool(),
       pandoc = DEFAULT_PANDOC,
       prerender = 'auto',
@@ -639,6 +662,7 @@ module.exports = PCancelable.fn(
 
     const duration = timeSpan()
     let isRenderedOverLimit = false
+    let isHtmlPage = false
 
     const promise = getContent(targetUrl, reqMode, {
       documentStallTimeout,
@@ -652,6 +676,9 @@ module.exports = PCancelable.fn(
       maxDocumentSize,
       maxPdfPages,
       mutool,
+      onHtmlPage: () => {
+        isHtmlPage = true
+      },
       onRenderedOverLimit: () => {
         isRenderedOverLimit = true
       },
@@ -667,17 +694,19 @@ module.exports = PCancelable.fn(
     let { mode, html, $, ...payload } = await promise
 
     let shadowDOM = hasShadowDOM($)
+    const lacksText =
+      minVisibleText > 0 ? isHtmlPage && !hasVisibleText($, minVisibleText) : undefined
+    const needsBrowser = lacksText || (shadowDOM && (reqMode === 'fetch' || retryFailedPrerender))
 
     if (
       mode === 'fetch' &&
-      (reqMode === 'fetch' || retryFailedPrerender) &&
+      needsBrowser &&
       !isRenderedOverLimit &&
       !payload.errorHtml &&
       getBrowserless &&
-      shadowDOM &&
       prerender !== false
     ) {
-      debug('shadow DOM detected, retrying with prerender', { url: targetUrl })
+      debug('retrying with prerender', { url: targetUrl, shadowDOM, lacksText })
       const prerenderPromise = getContent(targetUrl, 'prerender', {
         getBrowserless,
         getTemporalFile,
@@ -708,7 +737,7 @@ module.exports = PCancelable.fn(
 
     return Object.assign(payload, {
       ...serializeHtml($),
-      stats: { mode, timing: duration(), shadowDOM }
+      stats: { mode, timing: duration(), shadowDOM, ...(lacksText !== undefined && { lacksText }) }
     })
   }
 )
