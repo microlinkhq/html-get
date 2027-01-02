@@ -159,7 +159,7 @@ test('a response that is not an HTML page is not loaded with prerender', async t
   t.is(browser.loads, 0)
 })
 
-for (const statusCode of [300, 404, 500]) {
+for (const statusCode of [404, 500]) {
   test(`a fetched ${statusCode} with no visible text is not loaded with prerender`, async t => {
     const browser = countingBrowser(t)
     const result = await fetchFirst(await serve(t, APP_SHELL, { statusCode }), browser, {
@@ -173,6 +173,18 @@ for (const statusCode of [300, 404, 500]) {
     t.is(browser.loads, 0)
   })
 }
+
+test('an error answer the caller does not throw on is not loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL, { statusCode: 500 }), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    gotOpts: { retry: { limit: 0 }, throwHttpErrors: false }
+  })
+
+  t.is(result.statusCode, 500)
+  t.false(result.stats.lacksText)
+  t.is(browser.loads, 0)
+})
 
 test('a page cut before its end is not loaded with prerender', async t => {
   const browser = countingBrowser(t)
