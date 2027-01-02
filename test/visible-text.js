@@ -332,6 +332,115 @@ const renderedPayload = url => ({
   redirects: []
 })
 
+const askedAbout = answer => {
+  const asked = []
+  const acceptRenderedText = rendered => {
+    asked.push(rendered)
+    return answer
+  }
+  return { asked, acceptRenderedText }
+}
+
+test('a prerender for the text of a page that `acceptRenderedText` refuses keeps the fetched page', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(false)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.stats.lacksText)
+  t.true(result.html.includes('<div id="root"></div>'))
+  t.is(browser.loads, 1)
+  t.is(asked.length, 1)
+})
+
+test('a prerender for the text of a page that `acceptRenderedText` accepts later is the answer', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText: async () => true
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.true(result.html.includes('Rendered by the app.'))
+})
+
+test('a prerender for the text of a page that `acceptRenderedText` refuses later keeps the fetched page', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText: async () => false
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.html.includes('<div id="root"></div>'))
+})
+
+test('`acceptRenderedText` is asked about the loaded page', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(true)
+  const url = await serve(t, APP_SHELL)
+  await fetchFirst(url, browser, { minVisibleText: MIN_VISIBLE_TEXT, acceptRenderedText })
+
+  const [rendered] = asked
+  t.is(rendered.url, String(url))
+  t.is(rendered.statusCode, 200)
+  t.is(rendered.headers['content-type'], 'text/html')
+  t.true(rendered.html.includes('Rendered by the app.'))
+  t.true(rendered.$('#root p').text().startsWith('Rendered by the app.'))
+})
+
+test('`acceptRenderedText` is not asked about a prerender that shows no more text', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(true)
+  const result = await fetchFirst(await serve(t, SAME_TEXT), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.is(browser.loads, 1)
+  t.is(asked.length, 0)
+})
+
+test('`acceptRenderedText` is not asked about a page loaded for its custom element', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(false)
+  const result = await fetchFirst(await serve(t, CUSTOM_ELEMENT_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    acceptRenderedText
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(asked.length, 0)
+})
+
+test('`acceptRenderedText` is not asked about a prerender that answers an error', async t => {
+  const url = await serve(t, APP_SHELL)
+  const { asked, acceptRenderedText } = askedAbout(true)
+  const blockedBrowserless = () => ({
+    evaluate: () => async () => ({ ...renderedPayload(url), statusCode: 403 })
+  })
+  const result = await fetchWithStub(url, blockedBrowserless, { acceptRenderedText })
+
+  t.is(result.stats.mode, 'fetch')
+  t.is(result.statusCode, 200)
+  t.is(asked.length, 0)
+})
+
+test('`acceptRenderedText` is not asked without `minVisibleText`', async t => {
+  const browser = countingBrowser(t)
+  const { asked, acceptRenderedText } = askedAbout(false)
+  const result = await fetchFirst(await serve(t, CUSTOM_ELEMENT_SHELL), browser, {
+    acceptRenderedText
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(asked.length, 0)
+})
+
 const recordingBrowserless = (url, loads) => () => ({
   evaluate: (_, opts) => async () => {
     loads.push(opts.timeout)

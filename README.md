@@ -205,6 +205,17 @@ It applies to a whole HTML page (a response with no `content-type` that holds HT
 
 With this option, `stats.lacksText` says whether the fetched page had less visible text than the minimum.
 
+##### acceptRenderedText
+
+Type: `function`<br>
+Default: `() => true`
+
+With [minVisibleText](#minvisibletext), a function asked about the page a browser loaded only because the fetched one had too little visible text, once that load shows more visible text than the fetch did. It receives the loaded page (`url`, `html`, its Cheerio `$`, `statusCode`, `headers`, `redirects`) and returns, or resolves to, whether that load is the answer. The fetched page stays the answer when it is not.
+
+Use it to keep a fetch that worked when the site answers a browser with a challenge: such a page has more text than the shell of an app, and a status of 200.
+
+It is not asked about a load that failed, answered 4xx or 5xx or shows no more text, which keep the fetch anyway, nor about a page loaded for its custom element. The time it takes is not part of `puppeteerOpts.timeout`.
+
 ##### mutool
 
 Type: `function`|`boolean`<br>

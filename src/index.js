@@ -650,6 +650,7 @@ module.exports = PCancelable.fn(
   async (
     input,
     {
+      acceptRenderedText = () => true,
       documentStallTimeout,
       documentTimeout,
       emptyCutIsPartial,
@@ -762,7 +763,9 @@ module.exports = PCancelable.fn(
       // when the retry is actually usable.
       const isUsable = prerenderResult?.html && prerenderResult.statusCode < 400
       const showsMoreText = () => visibleTextLength(prerenderResult.$, minVisibleText) > fetchedText
-      if (isUsable && (!rendersOnlyForText || showsMoreText())) {
+      const replacesFetch = () =>
+        !rendersOnlyForText || (showsMoreText() && acceptRenderedText(prerenderResult))
+      if (isUsable && (await replacesFetch())) {
         ;({ mode, html, $, ...payload } = prerenderResult)
         shadowDOM = hasShadowDOM($)
       }
