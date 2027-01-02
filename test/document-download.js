@@ -308,14 +308,41 @@ test('no retry starts when its hooks end past the document timeout', async t => 
     res.write('%PDF-1.4', () => res.socket.destroy())
   })
   const documentTimeout = 2500
+  const errors = []
   await download(url, {
     documentTimeout,
     gotOpts: {
       retry: { limit: 1, backoffLimit: 1, noise: 0 },
       hooks: {
+        ...recordErrors(errors),
         beforeRetry: [() => new Promise(resolve => setTimeout(resolve, documentTimeout))]
       }
     }
   })
   t.is(requests.length, 1)
+  t.deepEqual(
+    errors.map(({ code }) => code),
+    ['ECONNRESET']
+  )
+})
+
+test('a pdf whose first byte comes after the fetch timeout is read whole', async t => {
+  const { url } = await serve(t, PDF, res => {
+    res.flushHeaders()
+    setTimeout(() => trickle(res), FETCH_TIMEOUT * 2)
+  })
+  t.is((await download(url)).body, WHOLE_BODY)
+})
+
+test('without a longer document timeout a retry is the one of got', async t => {
+  const { url, requests } = await serve(t, PDF, (res, attempt) => {
+    if (attempt === 1) res.write('%PDF-1.4', () => res.socket.destroy())
+    else res.end(WHOLE_BODY)
+  })
+  const { body } = await download(url, {
+    documentTimeout: undefined,
+    gotOpts: { retry: { limit: 1 } }
+  })
+  t.is(requests.length, 2)
+  t.is(body, WHOLE_BODY)
 })

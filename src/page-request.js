@@ -55,7 +55,8 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   let { afterResponse = [] } = opts.hooks ?? {}
   let stream
   let aborting
-  let lengthened
+  let lengthenedUntil
+  const fetchTimeout = toGotOptions(opts).timeout?.request
 
   const stopWatchingSignal = () => aborting?.[Symbol.dispose]()
 
@@ -107,10 +108,8 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
       req.lengthen = ({ deadline, stallTimeout }) => {
         if (!wireResponse) return
         const { timeout, retry } = nextStream.options
-        if (!lengthened) {
-          lengthened = { deadline, fetchTimeout: timeout.request }
-          retryOnlyBefore(deadline, retry)
-        }
+        lengthenedUntil = deadline
+        retryOnlyBefore(deadline, retry)
         const waitForNextBytes = () => {
           const until = Math.min(Date.now() + stallTimeout, deadline)
           timeout.request = Math.max(timeout.request, until - nextStream._startedAt)
@@ -132,10 +131,10 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
         })
       })
       nextStream.on('retry', (retryCount, error, createRetryStream) => {
-        if (lengthened) {
-          const timeLeft = lengthened.deadline - Date.now()
+        if (lengthenedUntil) {
+          const timeLeft = lengthenedUntil - Date.now()
           if (timeLeft <= 0) return rejectAfterHooks(error)
-          nextStream.options.timeout.request = Math.min(lengthened.fetchTimeout, timeLeft)
+          nextStream.options.timeout.request = Math.min(fetchTimeout, timeLeft)
         }
         const overrides = error.hookRetry && acceptHookRetry(error.hookRetry)
         attempt(createRetryStream(overrides))
