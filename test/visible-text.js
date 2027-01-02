@@ -29,6 +29,8 @@ const APP_SHELL = `<!DOCTYPE html>
 </body>
 </html>`
 
+const CUSTOM_ELEMENT_SHELL = APP_SHELL.replace('<div id="root"></div>', '<app-root></app-root>')
+
 const SERVER_RENDERED = `<!DOCTYPE html>
 <html>
 <head><title>Article</title></head>
@@ -314,17 +316,19 @@ test('a page with a custom element keeps its prerender whatever text it shows', 
   t.true(result.html.includes('>Log in.</div>'))
 })
 
+const renderedPayload = url => ({
+  headers: { 'content-type': 'text/html' },
+  html: `<html><body><p>${RENDERED_TEXT}</p></body></html>`,
+  mode: 'prerender',
+  url: String(url),
+  statusCode: 200,
+  redirects: []
+})
+
 const recordingBrowserless = (url, loads) => () => ({
   evaluate: (_, opts) => async () => {
     loads.push(opts.timeout)
-    return {
-      headers: { 'content-type': 'text/html' },
-      html: `<html><body><p>${RENDERED_TEXT}</p></body></html>`,
-      mode: 'prerender',
-      url: String(url),
-      statusCode: 200,
-      redirects: []
-    }
+    return renderedPayload(url)
   }
 })
 
@@ -372,8 +376,7 @@ test('no prerender for the text of a page starts once its timeout is spent', asy
 })
 
 test('the prerender of a page with a custom element keeps its whole timeout', async t => {
-  const shell = APP_SHELL.replace('<div id="root"></div>', '<app-root></app-root>')
-  const url = await serveSlowly(t, shell)
+  const url = await serveSlowly(t, CUSTOM_ELEMENT_SHELL)
   const loads = []
   const timeout = 5000
   await getHTML(String(url), {
@@ -385,6 +388,136 @@ test('the prerender of a page with a custom element keeps its whole timeout', as
   })
 
   t.deepEqual(loads, [timeout])
+})
+
+const NEVER = new Promise(() => {})
+
+const LOAD_TIMEOUT = 3000
+
+const AMPLE_TIMEOUT = 30000
+
+const puppeteerTimeout = timeout => ({ puppeteerOpts: { adblock: false, timeout } })
+
+const countingHits = (t, body) => {
+  const server = { hits: 0 }
+  return runServer(t, (_, res) => {
+    server.hits++
+    res.setHeader('content-type', 'text/html')
+    res.end(body)
+  }).then(url => Object.assign(server, { url }))
+}
+
+const fetchWithStub = (url, getBrowserless, opts) =>
+  getHTML(String(url), {
+    prerender: 'auto',
+    getMode: () => 'fetch',
+    getBrowserless,
+    ...puppeteerTimeout(AMPLE_TIMEOUT),
+    minVisibleText: MIN_VISIBLE_TEXT,
+    ...opts
+  })
+
+const stubBrowserless = evaluate => () => ({ evaluate: () => evaluate })
+
+const failingBrowserless = stubBrowserless(async () => {
+  throw new Error('Navigation failed')
+})
+
+const slowBrowserless = (url, delay) =>
+  stubBrowserless(() => new Promise(resolve => setTimeout(resolve, delay, renderedPayload(url))))
+
+for (const [name, getBrowserless] of [
+  ['a browser that never arrives', () => NEVER],
+  ['a load that never ends', stubBrowserless(() => NEVER)]
+]) {
+  test(`the load for the text of a page is dropped when its time ends: ${name}`, async t => {
+    const url = await serve(t, APP_SHELL)
+    let asked = 0
+    const result = await fetchWithStub(
+      url,
+      () => {
+        asked++
+        return getBrowserless()
+      },
+      puppeteerTimeout(LOAD_TIMEOUT)
+    )
+
+    t.is(asked, 1)
+    t.is(result.stats.mode, 'fetch')
+    t.true(result.stats.lacksText)
+    t.true(result.html.includes('<div id="root"></div>'))
+    t.true(result.stats.timing >= LOAD_TIMEOUT / 2, `answered at ${result.stats.timing}ms`)
+    t.true(result.stats.timing < LOAD_TIMEOUT * 3, `answered at ${result.stats.timing}ms`)
+  })
+}
+
+test('the load of a page with a custom element is not dropped when its time ends', async t => {
+  const url = await serve(t, CUSTOM_ELEMENT_SHELL)
+  const result = await fetchWithStub(
+    url,
+    slowBrowserless(url, LOAD_TIMEOUT * 1.5),
+    puppeteerTimeout(LOAD_TIMEOUT)
+  )
+
+  t.is(result.stats.mode, 'prerender')
+})
+
+for (const [name, body] of [
+  ['text', APP_SHELL],
+  ['a custom element', CUSTOM_ELEMENT_SHELL]
+]) {
+  test(`a page loaded for ${name} is fetched once, also when the load fails`, async t => {
+    const server = await countingHits(t, body)
+    const result = await fetchWithStub(server.url, failingBrowserless, { rewriteUrls: true })
+
+    t.is(result.stats.mode, 'fetch')
+    t.true(result.html.includes('<title>App</title>'))
+    t.is(server.hits, 1)
+  })
+}
+
+test('the load for the text of a page gets the default timeout without `puppeteerOpts`', async t => {
+  const url = await serve(t, APP_SHELL)
+  const loads = []
+  await fetchWithStub(url, recordingBrowserless(url, loads), { puppeteerOpts: undefined })
+
+  t.is(loads.length, 1)
+  t.true(loads[0] > 0 && loads[0] <= getHTML.REQ_TIMEOUT, `the load got ${loads[0]}ms`)
+})
+
+test('an unbounded timeout does not drop the load for the text of a page', async t => {
+  const url = await serve(t, APP_SHELL)
+  const result = await fetchWithStub(url, slowBrowserless(url, 100), {
+    puppeteerOpts: { adblock: false, timeout: Infinity }
+  })
+
+  t.is(result.stats.mode, 'prerender')
+})
+
+test('the load for the text of a page keeps the other `puppeteerOpts`', async t => {
+  const url = await serve(t, APP_SHELL)
+  const received = []
+  await fetchWithStub(
+    url,
+    stubBrowserless(async (_, opts) => {
+      received.push(opts)
+      return renderedPayload(url)
+    })
+  )
+
+  t.is(received[0].adblock, false)
+})
+
+test('an error of the load for the text of a page reaches the caller', async t => {
+  const url = await serve(t, APP_SHELL)
+
+  await t.throwsAsync(
+    fetchWithStub(
+      url,
+      stubBrowserless(async () => ({ ...renderedPayload(url), url: undefined }))
+    ),
+    { instanceOf: TypeError }
+  )
 })
 
 const isCounted = markup => hasVisibleText(cheerio.load(`<body>${markup}</body>`), 1)

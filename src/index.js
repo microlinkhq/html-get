@@ -36,6 +36,8 @@ const NOT_FOUND = 404
 
 const PARTIAL_CONTENT = 206
 
+const MAX_TIMER_DELAY = 2 ** 31 - 1
+
 const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml'])
 
 const SNIFFED_AS_HTML =
@@ -55,6 +57,18 @@ const firstImageSafe = async (filepath, url, opts) => {
     debug('mutool:image:error', { url, message: error.message || error })
   }
 }
+
+const resolveWithin = (cancelable, milliseconds) =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      resolve()
+      cancelable.cancel()
+    }, Math.min(milliseconds, MAX_TIMER_DELAY))
+    cancelable.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+
+const skippedFetch = url =>
+  Object.assign(Promise.resolve({ isRejected: true, url, headers: {} }), { cancel: () => {} })
 
 const isBodyCut = error => error instanceof TimeoutError || error instanceof ReadError
 
@@ -301,6 +315,7 @@ const prerender = PCancelable.fn(
     {
       abortTypes = ABORT_TYPES,
       emptyCutIsPartial,
+      fetchFallback = true,
       getBrowserless,
       gotOpts,
       headers,
@@ -320,16 +335,18 @@ const prerender = PCancelable.fn(
     onCancel(() => fetchRes.cancel())
 
     try {
-      fetchRes = fetch(url, {
-        reflect: true,
-        toEncode,
-        ...gotOpts,
-        emptyCutIsPartial,
-        headers,
-        maxBodySize,
-        maxDocumentSize,
-        timeout
-      })
+      fetchRes = fetchFallback
+        ? fetch(url, {
+          reflect: true,
+          toEncode,
+          ...gotOpts,
+          emptyCutIsPartial,
+          headers,
+          maxBodySize,
+          maxDocumentSize,
+          timeout
+        })
+        : skippedFetch(url)
       const browserless = await getBrowserless()
 
       const getPayload = browserless.evaluate(
@@ -548,6 +565,7 @@ const getContent = PCancelable.fn(
       documentStallTimeout,
       documentTimeout,
       emptyCutIsPartial,
+      fetchFallback,
       getBrowserless,
       getTemporalFile,
       gotOpts,
@@ -588,6 +606,7 @@ const getContent = PCancelable.fn(
           headers,
           toEncode,
           emptyCutIsPartial,
+          fetchFallback,
           getBrowserless,
           gotOpts,
           maxBodySize,
@@ -715,6 +734,7 @@ module.exports = PCancelable.fn(
     ) {
       debug('retrying with prerender', { url: targetUrl, shadowDOM, lacksText })
       const prerenderPromise = getContent(targetUrl, 'prerender', {
+        fetchFallback: false,
         getBrowserless,
         getTemporalFile,
         gotOpts,
@@ -728,12 +748,14 @@ module.exports = PCancelable.fn(
         toEncode
       })
       onCancel(() => prerenderPromise.cancel())
-      const prerenderResult = await prerenderPromise
+      const prerenderResult = await (rendersOnlyForText
+        ? resolveWithin(prerenderPromise, renderOpts.timeout)
+        : prerenderPromise)
       // Same rule as the prerender 4xx fetch fallback: challenge HTML is
       // still a successful prerender, so only replace a working fetch
       // when the retry is actually usable.
       const isUsable =
-        prerenderResult.mode === 'prerender' &&
+        prerenderResult?.mode === 'prerender' &&
         prerenderResult.html &&
         prerenderResult.statusCode < 400
       const showsMoreText = () => visibleTextLength(prerenderResult.$, minVisibleText) > fetchedText
