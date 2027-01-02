@@ -43,8 +43,10 @@ const runBeforeError = async (error, hooks = []) => {
  * `_beforeError`, as got's promise API does, so got alone decides what it retries.
  *
  * `lengthen` moves the time the request may take: when its timer ends, got reads
- * `timeout.request` again and waits for what was added. A retry copies the options,
- * so it gets the fetch timeout back, and none starts once the deadline passed.
+ * `timeout.request` again and waits for what was added. It follows the bytes on the
+ * wire, since a zstd decoder is silent until a whole block arrives. A retry copies
+ * the options, so it gets the fetch timeout back, and none starts once the deadline
+ * passed.
  */
 const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
@@ -86,12 +88,25 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
     const attempt = nextStream => {
       stopWatchingSignal()
       stream = nextStream
-      const startedAt = Date.now()
       const chunks = []
-      req.lengthen = ({ until, deadline }) => {
+      let startedAt
+      let wireResponse
+      nextStream.on('request', request => {
+        startedAt ??= Date.now()
+        request.prependOnceListener('response', res => {
+          wireResponse = res
+        })
+      })
+      req.lengthen = ({ deadline, stallTimeout }) => {
+        if (!wireResponse) return
         const { timeout } = nextStream.options
         lengthened ??= { deadline, fetchTimeout: timeout.request }
-        timeout.request = Math.max(timeout.request, until - startedAt)
+        const waitForNextBytes = () => {
+          const until = Math.min(Date.now() + stallTimeout, deadline)
+          timeout.request = Math.max(timeout.request, until - startedAt)
+        }
+        waitForNextBytes()
+        wireResponse.on('data', waitForNextBytes)
       }
       nextStream.on('response', keepWireHeaders)
       for (const event of FORWARDED_EVENTS) {

@@ -99,7 +99,7 @@ getHTML(url, {
 
 Here a page, or a server that sends no headers, is still cut at 9.5s. A PDF that keeps sending is read for up to 90s, its conversion included, and one that stops sending is cut 8s after its last byte, never before 9.5s.
 
-It does nothing without a `documentTimeout` longer than the fetch timeout, on an HTTP error got throws on, or in the fetch that runs next to a [prerender](#prerender). A retry waits for its headers no longer than the fetch timeout, and none starts after the document timeout.
+It does nothing without a `documentTimeout` longer than the fetch timeout, on an HTTP error got throws on, or in the fetch that runs next to a [prerender](#prerender). A retry waits for its headers no longer than the fetch timeout, unless the `afterResponse` hook that starts it sets a `timeout`, and none starts after the document timeout.
 
 ##### documentTimeout
 

@@ -1,6 +1,6 @@
 'use strict'
 
-const { createGzip, constants } = require('zlib')
+const { createGzip, constants, zstdCompressSync } = require('zlib')
 const fs = require('fs')
 
 const { runServer, test } = require('./helpers')
@@ -103,6 +103,19 @@ test('a compressed pdf slower than the fetch timeout is read whole', async t => 
   t.is((await download(url)).body, WHOLE_BODY)
 })
 
+test('a compressed pdf that keeps sending is not stalled while its decoder is silent', async t => {
+  const body = `%PDF-1.4 ${Array.from({ length: 3000 }, (_, index) => index * 7919).join(' ')}`
+  const packed = zstdCompressSync(body)
+  const size = Math.ceil(packed.length / SLOW_DOWNLOAD_CHUNKS)
+  const chunks = CHUNKS.map((_, index) => packed.subarray(index * size, (index + 1) * size))
+  const { url } = await serve(t, PDF, res => {
+    res.setHeader('content-encoding', 'zstd')
+    trickle(res, { chunks })
+  })
+  const result = await download(url, { documentStallTimeout: FETCH_TIMEOUT })
+  t.is(result.body, body)
+})
+
 test('a slow pdf behind a redirect is read whole', async t => {
   const { url } = await serve(t, PDF, (res, _, req) => {
     if (req.url === '/file.pdf') return trickle(res)
@@ -127,6 +140,29 @@ test('a pdf too slow for the document timeout is cut at the document timeout', a
   t.is(body, undefined)
   t.true(elapsed >= FETCH_TIMEOUT * 3)
   t.true(elapsed < SOON)
+})
+
+test('a slow pdf is read whole again from the cache of got', async t => {
+  const { url, requests } = await serve(t, PDF, res => {
+    res.setHeader('cache-control', 'max-age=600')
+    trickle(res)
+  })
+  const gotOpts = { cache: new Map() }
+  t.is((await download(url, { gotOpts })).body, WHOLE_BODY)
+  t.is((await download(url, { gotOpts })).body, WHOLE_BODY)
+  t.is(requests.length, 1)
+})
+
+test('the time a hook takes does not lengthen the download', async t => {
+  const { url } = await serve(t, PDF, trickleForLong)
+  const hookTime = 1500
+  const { elapsed } = await download(url, {
+    documentTimeout: hookTime + FETCH_TIMEOUT * 2,
+    gotOpts: {
+      hooks: { beforeRequest: [() => new Promise(resolve => setTimeout(resolve, hookTime))] }
+    }
+  })
+  t.true(elapsed < hookTime * 2)
 })
 
 test('a stall timeout never shortens the fetch timeout', async t => {
