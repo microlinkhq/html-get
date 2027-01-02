@@ -12,8 +12,8 @@ const UNREAD_TAGS = new Set([
   ...SVG_DESCRIPTION_TAGS
 ])
 
-const HIDING_STYLE =
-  /(?:^|;)\s*(?:display\s*:\s*none|(?:content-)?visibility\s*:\s*hidden|visibility\s*:\s*collapse)\s*(?:!|;|$)/i
+const SUBTREE_HIDING_STYLE =
+  /(?:^|;)\s*(?:display\s*:\s*none|content-visibility\s*:\s*hidden)\s*(?:!|;|$)/i
 
 const SHADOW_ROOT_MODE = /^(?:open|closed)$/i
 
@@ -22,7 +22,7 @@ const INVISIBLE_CHARACTERS = /[\s\p{Default_Ignorable_Code_Point}]+/gu
 const isHidden = (name, attribs) =>
   attribs.hidden !== undefined ||
   (name === 'dialog' && attribs.open === undefined) ||
-  HIDING_STYLE.test(attribs.style)
+  SUBTREE_HIDING_STYLE.test(attribs.style)
 
 const isUnread = ({ name, attribs = {} }) => {
   if (name === 'template') return !SHADOW_ROOT_MODE.test(attribs.shadowrootmode)
