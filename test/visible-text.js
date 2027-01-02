@@ -550,7 +550,7 @@ const FAILURES = [
       throw new Error('refused to judge')
     }
   ],
-  ['rejects', async () => Promise.reject(new Error('refused to judge'))]
+  ['rejects', () => Promise.reject(new Error('refused to judge'))]
 ]
 
 for (const [failure, acceptRenderedText] of FAILURES) {
