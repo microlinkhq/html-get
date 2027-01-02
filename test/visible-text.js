@@ -381,6 +381,6 @@ test('a converted document with no content-type is not loaded with prerender', a
 
   t.true(result.html.includes('short'))
   t.false(result.stats.lacksText)
-  t.false('isWholeHtmlPage' in result)
+  t.false('isHtmlPage' in result)
   t.is(browser.loads, 0)
 })

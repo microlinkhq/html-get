@@ -246,7 +246,7 @@ const fetch = PCancelable.fn(
         html,
         pdfMeta,
         converted: asDocument,
-        isWholeHtmlPage: !asDocument && isWholeHtmlPage(res, html),
+        isHtmlPage: !asDocument && isWholeHtmlPage(res, html),
         mode: 'fetch',
         url: res.url,
         statusCode: res.statusCode,
@@ -683,12 +683,12 @@ module.exports = PCancelable.fn(
 
     onCancel(() => promise.cancel())
 
-    let { mode, html, $, isWholeHtmlPage, ...payload } = await promise
+    let { mode, html, $, isHtmlPage, ...payload } = await promise
 
     let shadowDOM = hasShadowDOM($)
     const lacksText =
       minVisibleText > 0
-        ? reqMode === 'fetch' && Boolean(isWholeHtmlPage) && !hasVisibleText($, minVisibleText)
+        ? reqMode === 'fetch' && Boolean(isHtmlPage) && !hasVisibleText($, minVisibleText)
         : undefined
     const needsBrowser = lacksText || (shadowDOM && (reqMode === 'fetch' || retryFailedPrerender))
 
