@@ -473,6 +473,36 @@ test('a browser that arrives after the load for text was dropped opens no page',
   t.is(pages, 0)
 })
 
+for (const [name, body] of [
+  ['text', APP_SHELL],
+  ['a custom element', CUSTOM_ELEMENT_SHELL]
+]) {
+  test(`the fetched page is kept when the load for ${name} is over \`maxBodySize\``, async t => {
+    const url = await serve(t, body)
+    const rendered = { ...renderedPayload(url), html: 'a'.repeat(body.length * 2) }
+    const result = await fetchWithStub(
+      url,
+      stubBrowserless(async () => rendered),
+      { maxBodySize: body.length + 1 }
+    )
+
+    t.is(result.stats.mode, 'fetch')
+    t.true(result.html.includes('<title>App</title>'))
+  })
+}
+
+test('a failed load with no fallback fetch answers an empty prerender', async t => {
+  const url = await serve(t, APP_SHELL)
+  const content = await getHTML.getContent(String(url), 'prerender', {
+    fetchFallback: false,
+    getBrowserless: failingBrowserless
+  })
+
+  t.is(content.mode, 'prerender')
+  t.is(content.url, String(url))
+  t.is(content.$('body').text(), '')
+})
+
 test('visible text is counted up to the limit', t => {
   const $ = cheerio.load(`<body><p>${'a'.repeat(MIN_VISIBLE_TEXT)}</p></body>`)
 

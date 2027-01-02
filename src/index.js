@@ -760,10 +760,7 @@ module.exports = PCancelable.fn(
       // Same rule as the prerender 4xx fetch fallback: challenge HTML is
       // still a successful prerender, so only replace a working fetch
       // when the retry is actually usable.
-      const isUsable =
-        prerenderResult?.mode === 'prerender' &&
-        prerenderResult.html &&
-        prerenderResult.statusCode < 400
+      const isUsable = prerenderResult?.html && prerenderResult.statusCode < 400
       const showsMoreText = () => visibleTextLength(prerenderResult.$, minVisibleText) > fetchedText
       if (isUsable && (!rendersOnlyForText || showsMoreText())) {
         ;({ mode, html, $, ...payload } = prerenderResult)
