@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 3.5.0 (2027-01-02)
+
+
+### Features
+
+* let the caller refuse a page loaded only for its text ([#373](https://github.com/microlinkhq/html-get/issues/373)) ([50b73ae](https://github.com/microlinkhq/html-get/commit/50b73ae6ade61992690db8ab22276b0150e26ada))
+
 ### 3.4.1 (2027-01-02)
 
 
