@@ -257,6 +257,9 @@ const UNSHOWN_MARKUP = [
   '<div style="display: none">text</div>',
   '<div style="color: red; VISIBILITY:hidden !important">text</div>',
   '<dialog>text</dialog>',
+  '<div style="content-visibility: hidden">text</div>',
+  '<div style="visibility: collapse">text</div>',
+  '<template shadowrootmode="nope"><p>text</p></template>',
   '<p>&zwnj;&#8203;&shy;&nbsp;</p>',
   '<!-- text -->'
 ]
@@ -271,6 +274,8 @@ const SHOWN_MARKUP = [
   '<dialog open>text</dialog>',
   '<details><summary></summary>text</details>',
   '<object>text</object>',
+  '<div><template shadowrootmode="open"><p>text</p></template></div>',
+  '<div><template shadowrootmode="closed">text</template></div>',
   '<svg><text>text</text></svg>'
 ]
 
@@ -335,6 +340,35 @@ test('a page cut before its first byte is not loaded with prerender', async t =>
 
   t.is(result.statusCode, 200)
   t.false(result.stats.lacksText)
-  t.false('isDownloadFailed' in result)
+  t.is(browser.loads, 0)
+})
+
+const NOT_SNIFFED_AS_HTML = {
+  xml: '<?xml version="1.0"?><feed></feed>',
+  svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+}
+
+for (const [name, body] of Object.entries(NOT_SNIFFED_AS_HTML)) {
+  test(`${name} with no content-type is not loaded with prerender`, async t => {
+    const browser = countingBrowser(t)
+    const url = await serve(t, body, { contentType: false })
+    const result = await fetchFirst(url, browser, { minVisibleText: MIN_VISIBLE_TEXT })
+
+    t.false(result.stats.lacksText)
+    t.is(browser.loads, 0)
+  })
+}
+
+test('a converted document with no content-type is not loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const url = await serve(t, 'document', { contentType: false })
+  const result = await fetchFirst(`${url}file.docx`, browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    pandoc: async () => '<!DOCTYPE html><html><body><p>short</p></body></html>'
+  })
+
+  t.true(result.html.includes('short'))
+  t.false(result.stats.lacksText)
+  t.false('isWholeHtmlPage' in result)
   t.is(browser.loads, 0)
 })

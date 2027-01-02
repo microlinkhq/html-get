@@ -8,7 +8,6 @@ const { execFileSync } = require('child_process')
 const PCancelable = require('p-cancelable')
 const { AbortError } = require('p-retry')
 const htmlEncode = require('html-encode')
-const isHTML = require('is-html-content')
 const { HTTPError, ReadError, TimeoutError } = require('got')
 const crypto = require('crypto')
 const $ = require('tinyspawn')
@@ -39,6 +38,9 @@ const PARTIAL_CONTENT = 206
 
 const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml'])
 
+const SNIFFED_AS_HTML =
+  /^\s*<(?:!--|(?:!doctype html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p)[\s>])/i
+
 const WITHOUT_IMAGES = '-O preserve-images=no'
 
 const MUTOOL_MAX_PAGE = 2 ** 31 - 1 // mutool wraps a larger page number
@@ -64,6 +66,16 @@ const describeAttempts = error => {
   if (!Array.isArray(attempts)) return {}
   const errors = attempts.map(describeAttempt).filter(Boolean).join(',')
   return errors ? { errors } : {}
+}
+
+const isWholeHtmlPage = ({ headers, statusCode }, html) => {
+  const contentType = getContentType(headers)
+  return (
+    statusCode >= 200 &&
+    statusCode < 300 &&
+    statusCode !== PARTIAL_CONTENT &&
+    (contentType === undefined ? SNIFFED_AS_HTML.test(html) : HTML_TYPES.has(contentType))
+  )
 }
 
 const encodeBody = async (body, res, toEncode) => {
@@ -235,6 +247,7 @@ const fetch = PCancelable.fn(
         html,
         pdfMeta,
         converted: asDocument,
+        isWholeHtmlPage: !asDocument && isWholeHtmlPage(res, html),
         mode: 'fetch',
         url: res.url,
         statusCode: res.statusCode,
@@ -274,9 +287,7 @@ const fetch = PCancelable.fn(
         debug('fetch:partial', { url, bytes: htmlBody.length, reflect })
         answer.partial = true
       }
-      return reflect
-        ? { isRejected: true, ...answer }
-        : { ...answer, html: '', mode: 'fetch', isDownloadFailed: true }
+      return reflect ? { isRejected: true, ...answer } : { ...answer, html: '', mode: 'fetch' }
     } finally {
       await removeTemporalFiles(temporalFiles)
     }
@@ -405,19 +416,6 @@ const hasShadowDOM = $ =>
   $('*')
     .toArray()
     .some(el => el.tagName?.includes('-') && !isInsideEmbeddedDocument(el))
-
-const isHtmlResponse = (headers, html) => {
-  const contentType = getContentType(headers)
-  return contentType === undefined ? isHTML(html) : HTML_TYPES.has(contentType)
-}
-
-const isWholeHtmlPage = (html, { headers, isDownloadFailed, partial, statusCode }) =>
-  statusCode >= 200 &&
-  statusCode < 300 &&
-  statusCode !== PARTIAL_CONTENT &&
-  !partial &&
-  !isDownloadFailed &&
-  isHtmlResponse(headers, html)
 
 const isFetchMode = url => {
   const parsedUrl = parseUrl(url)
@@ -686,14 +684,12 @@ module.exports = PCancelable.fn(
 
     onCancel(() => promise.cancel())
 
-    let { mode, html, $, isDownloadFailed, ...payload } = await promise
+    let { mode, html, $, isWholeHtmlPage, ...payload } = await promise
 
     let shadowDOM = hasShadowDOM($)
     const lacksText =
       minVisibleText > 0
-        ? reqMode === 'fetch' &&
-        isWholeHtmlPage(html, { ...payload, isDownloadFailed }) &&
-        !hasVisibleText($, minVisibleText)
+        ? reqMode === 'fetch' && Boolean(isWholeHtmlPage) && !hasVisibleText($, minVisibleText)
         : undefined
     const needsBrowser = lacksText || (shadowDOM && (reqMode === 'fetch' || retryFailedPrerender))
 

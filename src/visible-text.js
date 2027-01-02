@@ -12,16 +12,22 @@ const UNREAD_TAGS = new Set([
   ...SVG_DESCRIPTION_TAGS
 ])
 
-const HIDING_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!|;|$)/i
+const HIDING_STYLE =
+  /(?:^|;)\s*(?:display\s*:\s*none|(?:content-)?visibility\s*:\s*hidden|visibility\s*:\s*collapse)\s*(?:!|;|$)/i
+
+const SHADOW_ROOT_MODE = /^(?:open|closed)$/i
 
 const INVISIBLE_CHARACTERS = /[\s\p{Default_Ignorable_Code_Point}]+/gu
 
-const isHidden = ({ name, attribs }) =>
+const isHidden = (name, attribs) =>
   attribs.hidden !== undefined ||
   (name === 'dialog' && attribs.open === undefined) ||
   HIDING_STYLE.test(attribs.style)
 
-const isUnread = node => UNREAD_TAGS.has(node.name) || isHidden(node)
+const isUnread = ({ name, attribs = {} }) => {
+  if (name === 'template') return !SHADOW_ROOT_MODE.test(attribs.shadowrootmode)
+  return UNREAD_TAGS.has(name) || isHidden(name, attribs)
+}
 
 const hasVisibleText = ($, minLength) => {
   let length = 0
@@ -31,11 +37,11 @@ const hasVisibleText = ($, minLength) => {
     if (node.type === 'text') {
       length += node.data.replace(INVISIBLE_CHARACTERS, '').length
       if (length >= minLength) return true
-    } else if (node.attribs !== undefined && !isUnread(node)) {
+    } else if (node.children !== undefined && !isUnread(node)) {
       for (const child of node.children) pending.push(child)
     }
   }
   return false
 }
 
-module.exports = { hasVisibleText, UNREAD_TAGS }
+module.exports = { hasVisibleText }
