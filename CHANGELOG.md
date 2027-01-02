@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## 3.4.0 (2027-01-02)
+
+
+### Features
+
+* load a fetched page with no visible text in the browser ([#371](https://github.com/microlinkhq/html-get/issues/371)) ([e280c17](https://github.com/microlinkhq/html-get/commit/e280c1795e6e88fcbdaf9277340b8fdf194f043b))
+
 ## 3.3.0 (2027-01-02)
 
 
