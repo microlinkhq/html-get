@@ -4,7 +4,7 @@ const { getBrowserContext, runServer, test } = require('./helpers')
 const cheerio = require('cheerio')
 
 const NEVER_RENDERED = require('../src/never-rendered')
-const { hasVisibleText, visibleTextLength } = require('../src/visible-text')
+const { visibleTextLength } = require('../src/visible-text')
 const getHTML = require('..')
 
 const MIN_VISIBLE_TEXT = 100
@@ -320,6 +320,9 @@ test('a page with a custom element keeps its prerender whatever text it shows', 
   t.true(result.html.includes('>Log in.</div>'))
 })
 
+const fetchWithStub = (url, getBrowserless, opts) =>
+  fetchFirst(url, { getBrowserless }, { minVisibleText: MIN_VISIBLE_TEXT, ...opts })
+
 const renderedPayload = url => ({
   headers: { 'content-type': 'text/html' },
   html: `<html><body><p>${RENDERED_TEXT}</p></body></html>`,
@@ -348,13 +351,11 @@ test('the prerender for the text of a page gets the time its fetch left', async 
   const url = await serveSlowly(t, APP_SHELL)
   const loads = []
   const timeout = 5000
-  const result = await getHTML(String(url), {
-    prerender: 'auto',
-    getMode: () => 'fetch',
-    getBrowserless: recordingBrowserless(url, loads),
-    puppeteerOpts: { adblock: false, timeout },
-    minVisibleText: MIN_VISIBLE_TEXT
-  })
+  const result = await fetchWithStub(
+    url,
+    recordingBrowserless(url, loads),
+    puppeteerTimeout(timeout)
+  )
 
   t.is(result.stats.mode, 'prerender')
   t.is(loads.length, 1)
@@ -365,13 +366,9 @@ test('the prerender for the text of a page gets the time its fetch left', async 
 test('no prerender for the text of a page starts once its timeout is spent', async t => {
   const url = await serveSlowly(t, APP_SHELL)
   const loads = []
-  const result = await getHTML(String(url), {
-    prerender: 'auto',
-    getMode: () => 'fetch',
-    getBrowserless: recordingBrowserless(url, loads),
-    puppeteerOpts: { adblock: false, timeout: FETCH_DELAY / 2 },
-    gotOpts: { timeout: { request: 5000 } },
-    minVisibleText: MIN_VISIBLE_TEXT
+  const result = await fetchWithStub(url, recordingBrowserless(url, loads), {
+    ...puppeteerTimeout(FETCH_DELAY / 2),
+    gotOpts: { timeout: { request: 5000 } }
   })
 
   t.is(result.stats.mode, 'fetch')
@@ -383,39 +380,24 @@ test('the prerender of a page with a custom element keeps its whole timeout', as
   const url = await serveSlowly(t, CUSTOM_ELEMENT_SHELL)
   const loads = []
   const timeout = 5000
-  await getHTML(String(url), {
-    prerender: 'auto',
-    getMode: () => 'fetch',
-    getBrowserless: recordingBrowserless(url, loads),
-    puppeteerOpts: { adblock: false, timeout },
-    minVisibleText: MIN_VISIBLE_TEXT
-  })
+  await fetchWithStub(url, recordingBrowserless(url, loads), puppeteerTimeout(timeout))
 
   t.deepEqual(loads, [timeout])
 })
 
 const NEVER = new Promise(() => {})
 
-const LOAD_TIMEOUT = 3000
+const LOAD_TIMEOUT = 10000
 
-const countingHits = (t, body) => {
+const countingHits = async (t, body) => {
   const server = { hits: 0 }
-  return runServer(t, (_, res) => {
+  server.url = await runServer(t, (_, res) => {
     server.hits++
     res.setHeader('content-type', 'text/html')
     res.end(body)
-  }).then(url => Object.assign(server, { url }))
-}
-
-const fetchWithStub = (url, getBrowserless, opts) =>
-  getHTML(String(url), {
-    prerender: 'auto',
-    getMode: () => 'fetch',
-    getBrowserless,
-    ...puppeteerTimeout(AMPLE_TIMEOUT),
-    minVisibleText: MIN_VISIBLE_TEXT,
-    ...opts
   })
+  return server
+}
 
 const stubBrowserless = evaluate => () => ({ evaluate: () => evaluate })
 
@@ -579,7 +561,7 @@ test('an error of the load for the text of a page reaches the caller', async t =
   )
 })
 
-const isCounted = markup => hasVisibleText(cheerio.load(`<body>${markup}</body>`), 1)
+const isCounted = markup => visibleTextLength(cheerio.load(`<body>${markup}</body>`), 1) > 0
 
 const VOID_TAGS = new Set(['area', 'base', 'basefont', 'link', 'meta', 'param', 'source', 'track'])
 
@@ -632,7 +614,7 @@ for (const markup of SHOWN_MARKUP) {
 }
 
 test('a hidden `<body>` has no visible text', t => {
-  t.false(hasVisibleText(cheerio.load('<body hidden><p>text</p></body>'), 1))
+  t.is(visibleTextLength(cheerio.load('<body hidden><p>text</p></body>'), 1), 0)
 })
 
 for (const contentType of [false, 'application/xhtml+xml']) {

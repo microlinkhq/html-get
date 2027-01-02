@@ -44,6 +44,4 @@ const visibleTextLength = ($, limit) => {
   return length
 }
 
-const hasVisibleText = ($, minLength) => visibleTextLength($, minLength) >= minLength
-
-module.exports = { hasVisibleText, visibleTextLength }
+module.exports = { visibleTextLength }
