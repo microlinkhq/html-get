@@ -351,3 +351,48 @@ test('without a longer document timeout a retry is the one of got', async t => {
   t.is(requests.length, 2)
   t.is(body, WHOLE_BODY)
 })
+
+test('the hooks of a retry count within the document timeout', async t => {
+  const { url, requests } = await serve(t, PDF, res => {
+    res.write('%PDF-1.4', () => res.socket.destroy())
+  })
+  const documentTimeout = 2500
+  let calls = 0
+  await download(url, {
+    documentTimeout,
+    gotOpts: {
+      retry: { limit: 1, backoffLimit: 1, noise: 0 },
+      hooks: {
+        beforeRequest: [
+          async () => {
+            if (++calls > 1) await new Promise(resolve => setTimeout(resolve, documentTimeout))
+          }
+        ]
+      }
+    }
+  })
+  t.is(requests.length, 1)
+})
+
+test('without a lengthened download the hooks of a retry do not count', async t => {
+  const { url, requests } = await serve(t, PDF, (res, attempt) => {
+    if (attempt === 1) res.write('%PDF-1.4', () => res.socket.destroy())
+    else res.end(WHOLE_BODY)
+  })
+  let calls = 0
+  const { body } = await download(url, {
+    documentTimeout: undefined,
+    gotOpts: {
+      retry: { limit: 1, backoffLimit: 1, noise: 0 },
+      hooks: {
+        beforeRequest: [
+          async () => {
+            if (++calls > 1) await new Promise(resolve => setTimeout(resolve, FETCH_TIMEOUT * 2))
+          }
+        ]
+      }
+    }
+  })
+  t.is(requests.length, 2)
+  t.is(body, WHOLE_BODY)
+})

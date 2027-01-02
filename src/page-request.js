@@ -47,7 +47,8 @@ const runBeforeError = async (error, hooks = []) => {
  * wire, since a zstd decoder is silent until a whole block arrives. It counts from
  * got's `_startedAt`, which precedes the `request` event when the request function
  * is async, as with `http2`. A retry copies the options, so it gets the fetch
- * timeout back, and none is waited for or started past the deadline.
+ * timeout back, counted from now so its hooks cannot carry it past the deadline,
+ * and none is waited for or started past it.
  */
 const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
   const req = new EventEmitter()
@@ -137,7 +138,9 @@ const pageRequest = (url, { throwHttpErrors = true, ...opts }) => {
           nextStream.options.timeout.request = Math.min(fetchTimeout, timeLeft)
         }
         const overrides = error.hookRetry && acceptHookRetry(error.hookRetry)
-        attempt(createRetryStream(overrides))
+        const retryStream = createRetryStream(overrides)
+        if (lengthenedUntil) retryStream._startedAt = Date.now()
+        attempt(retryStream)
       })
       nextStream.on('error', error => {
         if (!(error instanceof HTTPError)) return reject(error)
