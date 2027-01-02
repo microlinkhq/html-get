@@ -2,30 +2,14 @@
 
 const debug = require('debug-logfmt')('html-get:mark-hidden')
 
+const NEVER_RENDERED_TAGS = require('./never-rendered')
+
 const VISIBILITY_OPTIONS = { visibilityProperty: true, opacityProperty: true }
 
-const markHiddenInPage = options => {
+const markHiddenInPage = (options, neverRendered) => {
   const { Node, NodeFilter, getComputedStyle } = window
   const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
-  const NEVER_RENDERED = new Set([
-    'AREA',
-    'BASE',
-    'BASEFONT',
-    'DATALIST',
-    'LINK',
-    'META',
-    'NOEMBED',
-    'NOFRAMES',
-    'NOSCRIPT',
-    'PARAM',
-    'RP',
-    'SCRIPT',
-    'SOURCE',
-    'STYLE',
-    'TEMPLATE',
-    'TITLE',
-    'TRACK'
-  ])
+  const NEVER_RENDERED = new Set(neverRendered)
   const { body } = document
   if (!body || !body.checkVisibility(options)) return 0
 
@@ -135,14 +119,14 @@ const serializeInPage = () => {
   return html
 }
 
-const readInPage = (markHidden, serialize, options) => ({
-  marked: markHidden(options),
+const readInPage = (markHidden, serialize, options, neverRendered) => ({
+  marked: markHidden(options, neverRendered),
   html: serialize()
 })
 
 const READ_PAGE = `(${readInPage})(${markHiddenInPage}, ${serializeInPage}, ${JSON.stringify(
   VISIBILITY_OPTIONS
-)})`
+)}, ${JSON.stringify(NEVER_RENDERED_TAGS)})`
 
 module.exports = async page => {
   try {

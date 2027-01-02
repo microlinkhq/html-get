@@ -8,6 +8,7 @@ const { execFileSync } = require('child_process')
 const PCancelable = require('p-cancelable')
 const { AbortError } = require('p-retry')
 const htmlEncode = require('html-encode')
+const isHTML = require('is-html-content')
 const { HTTPError, ReadError, TimeoutError } = require('got')
 const crypto = require('crypto')
 const $ = require('tinyspawn')
@@ -33,6 +34,8 @@ const ABORT_TYPES = ['image', 'stylesheet', 'font']
 const PDF_SIZE_TRESHOLD = 150 * 1024 // 150kb
 
 const NOT_FOUND = 404
+
+const PARTIAL_CONTENT = 206
 
 const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml'])
 
@@ -271,7 +274,9 @@ const fetch = PCancelable.fn(
         debug('fetch:partial', { url, bytes: htmlBody.length, reflect })
         answer.partial = true
       }
-      return reflect ? { isRejected: true, ...answer } : { ...answer, html: '', mode: 'fetch' }
+      return reflect
+        ? { isRejected: true, ...answer }
+        : { ...answer, html: '', mode: 'fetch', isDownloadFailed: true }
     } finally {
       await removeTemporalFiles(temporalFiles)
     }
@@ -401,8 +406,18 @@ const hasShadowDOM = $ =>
     .toArray()
     .some(el => el.tagName?.includes('-') && !isInsideEmbeddedDocument(el))
 
-const isWholeHtmlPage = ({ headers, partial, statusCode }) =>
-  statusCode >= 200 && statusCode < 300 && !partial && HTML_TYPES.has(getContentType(headers))
+const isHtmlResponse = (headers, html) => {
+  const contentType = getContentType(headers)
+  return contentType === undefined ? isHTML(html) : HTML_TYPES.has(contentType)
+}
+
+const isWholeHtmlPage = (html, { headers, isDownloadFailed, partial, statusCode }) =>
+  statusCode >= 200 &&
+  statusCode < 300 &&
+  statusCode !== PARTIAL_CONTENT &&
+  !partial &&
+  !isDownloadFailed &&
+  isHtmlResponse(headers, html)
 
 const isFetchMode = url => {
   const parsedUrl = parseUrl(url)
@@ -671,12 +686,14 @@ module.exports = PCancelable.fn(
 
     onCancel(() => promise.cancel())
 
-    let { mode, html, $, ...payload } = await promise
+    let { mode, html, $, isDownloadFailed, ...payload } = await promise
 
     let shadowDOM = hasShadowDOM($)
     const lacksText =
       minVisibleText > 0
-        ? reqMode === 'fetch' && isWholeHtmlPage(payload) && !hasVisibleText($, minVisibleText)
+        ? reqMode === 'fetch' &&
+        isWholeHtmlPage(html, { ...payload, isDownloadFailed }) &&
+        !hasVisibleText($, minVisibleText)
         : undefined
     const needsBrowser = lacksText || (shadowDOM && (reqMode === 'fetch' || retryFailedPrerender))
 

@@ -1,7 +1,10 @@
 'use strict'
 
 const { getBrowserContext, runServer, test } = require('./helpers')
+const cheerio = require('cheerio')
 
+const NEVER_RENDERED = require('../src/never-rendered')
+const { hasVisibleText } = require('../src/visible-text')
 const getHTML = require('..')
 
 const MIN_VISIBLE_TEXT = 100
@@ -39,7 +42,7 @@ const SERVER_RENDERED = `<!DOCTYPE html>
 const serve = (t, body, { contentType = 'text/html', statusCode = 200 } = {}) =>
   runServer(t, (_, res) => {
     res.statusCode = statusCode
-    res.setHeader('content-type', contentType)
+    if (contentType) res.setHeader('content-type', contentType)
     res.end(body)
   })
 
@@ -233,4 +236,105 @@ test('the fetched page is kept when the prerender for its text answers an error'
   t.true(result.stats.lacksText)
   t.true(result.html.includes('<div id="root"></div>'))
   t.false(result.html.includes('Access denied'))
+})
+
+const isCounted = markup => hasVisibleText(cheerio.load(`<body>${markup}</body>`), 1)
+
+const VOID_TAGS = new Set(['area', 'base', 'basefont', 'link', 'meta', 'param', 'source', 'track'])
+
+const FALLBACK_TAGS = ['audio', 'canvas', 'iframe', 'meter', 'progress', 'video']
+
+const UNSHOWN_MARKUP = [
+  ...NEVER_RENDERED.map(tag => tag.toLowerCase())
+    .filter(tag => !VOID_TAGS.has(tag))
+    .concat(FALLBACK_TAGS)
+    .map(tag => `<${tag}>text</${tag}>`),
+  '<svg><desc>text</desc></svg>',
+  '<svg><metadata>text</metadata></svg>',
+  '<svg><title>text</title></svg>',
+  '<div hidden>text</div>',
+  '<div hidden="until-found"><p>text</p></div>',
+  '<div style="display: none">text</div>',
+  '<div style="color: red; VISIBILITY:hidden !important">text</div>',
+  '<dialog>text</dialog>',
+  '<p>&zwnj;&#8203;&shy;&nbsp;</p>',
+  '<!-- text -->'
+]
+
+const SHOWN_MARKUP = [
+  'text',
+  '<div aria-hidden="true">text</div>',
+  '<div data-hidden>text</div>',
+  '<div style="display: block">text</div>',
+  '<div style="backface-visibility: hidden">text</div>',
+  '<div style="--display: none">text</div>',
+  '<dialog open>text</dialog>',
+  '<details><summary></summary>text</details>',
+  '<object>text</object>',
+  '<svg><text>text</text></svg>'
+]
+
+for (const markup of UNSHOWN_MARKUP) {
+  test(`text the browser does not show is not counted: ${markup}`, t => {
+    t.false(isCounted(markup))
+  })
+}
+
+for (const markup of SHOWN_MARKUP) {
+  test(`text the browser shows is counted: ${markup}`, t => {
+    t.true(isCounted(markup))
+  })
+}
+
+test('a hidden `<body>` has no visible text', t => {
+  t.false(hasVisibleText(cheerio.load('<body hidden><p>text</p></body>'), 1))
+})
+
+for (const contentType of [false, 'application/xhtml+xml']) {
+  test(`an app shell answered with content-type ${contentType} is loaded with prerender`, async t => {
+    const browser = countingBrowser(t)
+    const result = await fetchFirst(await serve(t, APP_SHELL, { contentType }), browser, {
+      minVisibleText: MIN_VISIBLE_TEXT
+    })
+
+    t.true(result.stats.lacksText)
+    t.is(browser.loads, 1)
+  })
+}
+
+test('a response with no content-type that is not HTML is not loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const url = await serve(t, Buffer.from([0, 1, 2, 3]), { contentType: false })
+  const result = await fetchFirst(url, browser, { minVisibleText: MIN_VISIBLE_TEXT })
+
+  t.false(result.stats.lacksText)
+  t.is(browser.loads, 0)
+})
+
+test('a `206` with no visible text is not loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL, { statusCode: 206 }), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.false(result.stats.lacksText)
+  t.is(browser.loads, 0)
+})
+
+test('a page cut before its first byte is not loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.flushHeaders()
+    setTimeout(() => res.socket.destroy(), 50)
+  })
+  const result = await fetchFirst(url, browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    gotOpts: { retry: { limit: 0 } }
+  })
+
+  t.is(result.statusCode, 200)
+  t.false(result.stats.lacksText)
+  t.false('isDownloadFailed' in result)
+  t.is(browser.loads, 0)
 })
