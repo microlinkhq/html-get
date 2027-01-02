@@ -9,6 +9,10 @@ const getHTML = require('..')
 
 const MIN_VISIBLE_TEXT = 100
 
+const AMPLE_TIMEOUT = 30000
+
+const puppeteerTimeout = timeout => ({ puppeteerOpts: { adblock: false, timeout } })
+
 const RENDERED_TEXT = 'Rendered by the app. '.repeat(10)
 
 const FALLBACK_TEXT = 'You need to enable JavaScript to run this app. '.repeat(10)
@@ -62,7 +66,7 @@ const fetchFirst = (url, browser, opts) =>
     prerender: 'auto',
     getMode: () => 'fetch',
     getBrowserless: browser.getBrowserless,
-    puppeteerOpts: { adblock: false },
+    ...puppeteerTimeout(AMPLE_TIMEOUT),
     ...opts
   })
 
@@ -393,10 +397,6 @@ test('the prerender of a page with a custom element keeps its whole timeout', as
 const NEVER = new Promise(() => {})
 
 const LOAD_TIMEOUT = 3000
-
-const AMPLE_TIMEOUT = 30000
-
-const puppeteerTimeout = timeout => ({ puppeteerOpts: { adblock: false, timeout } })
 
 const countingHits = (t, body) => {
   const server = { hits: 0 }
