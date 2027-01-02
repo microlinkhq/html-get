@@ -4,7 +4,7 @@ const { getBrowserContext, runServer, test } = require('./helpers')
 const cheerio = require('cheerio')
 
 const NEVER_RENDERED = require('../src/never-rendered')
-const { hasVisibleText } = require('../src/visible-text')
+const { hasVisibleText, visibleTextLength } = require('../src/visible-text')
 const getHTML = require('..')
 
 const MIN_VISIBLE_TEXT = 100
@@ -450,6 +450,35 @@ for (const [name, getBrowserless] of [
     t.true(result.stats.timing < LOAD_TIMEOUT * 3, `answered at ${result.stats.timing}ms`)
   })
 }
+
+test('a browser that arrives after the load for text was dropped opens no page', async t => {
+  const url = await serve(t, APP_SHELL)
+  let pages = 0
+  let arrival
+  await fetchWithStub(
+    url,
+    () =>
+      (arrival = new Promise(resolve =>
+        setTimeout(resolve, LOAD_TIMEOUT * 1.5, {
+          evaluate: () => {
+            pages++
+            return async () => renderedPayload(url)
+          }
+        })
+      )),
+    puppeteerTimeout(LOAD_TIMEOUT)
+  )
+  await arrival
+
+  t.is(pages, 0)
+})
+
+test('visible text is counted up to the limit', t => {
+  const $ = cheerio.load(`<body><p>${'a'.repeat(MIN_VISIBLE_TEXT)}</p></body>`)
+
+  t.is(visibleTextLength($, 10), 10)
+  t.is(visibleTextLength($, MIN_VISIBLE_TEXT * 2), MIN_VISIBLE_TEXT)
+})
 
 test('the load of a page with a custom element is not dropped when its time ends', async t => {
   const url = await serve(t, CUSTOM_ELEMENT_SHELL)

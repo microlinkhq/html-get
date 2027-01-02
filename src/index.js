@@ -331,8 +331,12 @@ const prerender = PCancelable.fn(
     let fetchRes
     let data = {}
     let isFetchResRejected = false
+    let isCanceled = false
 
-    onCancel(() => fetchRes.cancel())
+    onCancel(() => {
+      isCanceled = true
+      fetchRes.cancel()
+    })
 
     try {
       fetchRes = fetchFallback
@@ -348,6 +352,7 @@ const prerender = PCancelable.fn(
         })
         : skippedFetch(url)
       const browserless = await getBrowserless()
+      if (isCanceled) return
 
       const getPayload = browserless.evaluate(
         async (page, response) => {
@@ -713,9 +718,10 @@ module.exports = PCancelable.fn(
     let { mode, html, $, ...payload } = await promise
 
     let shadowDOM = hasShadowDOM($)
+    const isTextChecked = minVisibleText > 0
     const fetchedText =
-      minVisibleText > 0 && isHtmlPage ? visibleTextLength($, minVisibleText) : undefined
-    const lacksText = minVisibleText > 0 ? fetchedText < minVisibleText : undefined
+      isTextChecked && isHtmlPage ? visibleTextLength($, minVisibleText) : undefined
+    const lacksText = isTextChecked ? fetchedText < minVisibleText : undefined
     const rendersForShadowDOM = shadowDOM && (reqMode === 'fetch' || retryFailedPrerender)
     const rendersOnlyForText = lacksText && !rendersForShadowDOM
     const renderOpts = rendersOnlyForText
