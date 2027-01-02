@@ -24,6 +24,7 @@ const { withoutStyles } = require('./pdf/without-styles')
 const autoDomains = require('./auto-domains')
 const addHtml = require('./html')
 const readMarkedPage = require('./mark-hidden')
+const { hasVisibleText } = require('./visible-text')
 
 const REQ_TIMEOUT = 8000
 
@@ -32,6 +33,8 @@ const ABORT_TYPES = ['image', 'stylesheet', 'font']
 const PDF_SIZE_TRESHOLD = 150 * 1024 // 150kb
 
 const NOT_FOUND = 404
+
+const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml'])
 
 const WITHOUT_IMAGES = '-O preserve-images=no'
 
@@ -398,6 +401,9 @@ const hasShadowDOM = $ =>
     .toArray()
     .some(el => el.tagName?.includes('-') && !isInsideEmbeddedDocument(el))
 
+const isWholeHtmlPage = ({ headers, partial, statusCode }) =>
+  statusCode >= 200 && statusCode < 300 && !partial && HTML_TYPES.has(getContentType(headers))
+
 const isFetchMode = url => {
   const parsedUrl = parseUrl(url)
   return autoDomains.some(conditions =>
@@ -616,6 +622,7 @@ module.exports = PCancelable.fn(
       maxBodySize,
       maxDocumentSize,
       maxPdfPages,
+      minVisibleText,
       mutool = defaultMutool(),
       pandoc = DEFAULT_PANDOC,
       prerender = 'auto',
@@ -667,17 +674,21 @@ module.exports = PCancelable.fn(
     let { mode, html, $, ...payload } = await promise
 
     let shadowDOM = hasShadowDOM($)
+    const lacksText =
+      minVisibleText > 0
+        ? reqMode === 'fetch' && isWholeHtmlPage(payload) && !hasVisibleText($, minVisibleText)
+        : undefined
+    const needsBrowser = lacksText || (shadowDOM && (reqMode === 'fetch' || retryFailedPrerender))
 
     if (
       mode === 'fetch' &&
-      (reqMode === 'fetch' || retryFailedPrerender) &&
+      needsBrowser &&
       !isRenderedOverLimit &&
       !payload.errorHtml &&
       getBrowserless &&
-      shadowDOM &&
       prerender !== false
     ) {
-      debug('shadow DOM detected, retrying with prerender', { url: targetUrl })
+      debug('retrying with prerender', { url: targetUrl, shadowDOM, lacksText })
       const prerenderPromise = getContent(targetUrl, 'prerender', {
         getBrowserless,
         getTemporalFile,
@@ -708,7 +719,7 @@ module.exports = PCancelable.fn(
 
     return Object.assign(payload, {
       ...serializeHtml($),
-      stats: { mode, timing: duration(), shadowDOM }
+      stats: { mode, timing: duration(), shadowDOM, ...(lacksText !== undefined && { lacksText }) }
     })
   }
 )

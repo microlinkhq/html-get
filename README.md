@@ -192,6 +192,19 @@ Type: `object`
 
 Request headers that will be passed to fetch/prerender process.
 
+##### minVisibleText
+
+Type: `number`<br>
+Default: `undefined`
+
+The fewest characters of visible text a page got by fetching needs. A page with fewer is loaded with `prerender`, as a page with a custom element is (see [prerender](#prerender)): its HTML is the shell of an app, and the content arrives when a browser runs it.
+
+Visible text is the text inside `<body>`, without whitespace and without what is inside `<script>`, `<style>`, `<noscript>` and `<template>`, so a "You need to enable JavaScript" notice does not count. Counting stops at the minimum, so a page with text is not walked whole.
+
+It applies to a whole HTML page answered with a 2xx status and requested in `fetch` mode: the websites of the `auto` list, or what [getMode](#getmode) sends to `fetch`. It does not happen when `prerender` is `false`, on a response that is not HTML, on a page cut before its end, or on a page whose `prerender` load failed and fell back to the fetch. When the browser load fails or answers 4xx or 5xx, the fetched page is the answer.
+
+With this option, `stats.lacksText` says whether the fetched page had less visible text than the minimum.
+
 ##### mutool
 
 Type: `function`|`boolean`<br>
@@ -236,6 +249,8 @@ The value `auto` means that that internally use a list of websites that don't ne
 See [getMode parameter](#getMode) for know more.
 
 A page got by fetching that has a custom element (a tag whose name has a hyphen, outside SVG and MathML) is loaded with `prerender`, since its content can live in a shadow root. This covers a page requested in `fetch` mode, and one whose `prerender` load failed, or answered 4xx or 5xx, and fell back to the fetch that ran next to it (see [retryFailedPrerender](#retryfailedprerender)). It does not happen when `prerender` is `false`, the fetch answered an HTTP error, or the page the browser rendered was over [maxBodySize](#maxbodysize), since a second load would be over it too.
+
+A page got by fetching with less visible text than [minVisibleText](#minvisibletext) is loaded with `prerender` too, when that option is set.
 
 A prerendered page comes back with the `hidden` attribute on every element the browser does not show (`display: none`, `visibility: hidden` or `opacity: 0`), so a closed cookie banner or modal is skipped by readers that honor `hidden`, such as Readability and defuddle. Only the outermost hidden element is marked. An element hidden with `visibility: hidden` is walked into when a descendant sets `visibility: visible`, and its own text is wrapped in a `<span hidden>`. Shadow DOM content is judged by its rendered shadow tree and marked in the flattened copy that is returned. Content inside a collapsed tab or accordion is marked too. `fetch` mode returns the HTML as served.
 

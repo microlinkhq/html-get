@@ -25,6 +25,8 @@ declare namespace htmlGet {
       mode: 'fetch' | 'prerender'
       timing: number
       shadowDOM: boolean
+      /** With `minVisibleText`: whether the page got by fetching, a whole HTML page answered 2xx in `fetch` mode, had less visible text than it */
+      lacksText?: boolean
     }
   }
 
@@ -78,6 +80,8 @@ declare namespace htmlGet {
     gotOpts?: Record<string, any>
     /** Request headers */
     headers?: Record<string, string>
+    /** Fewest characters of visible text, whitespace aside, a page got by fetching needs not to be loaded with prerender; off when not a positive number */
+    minVisibleText?: number
     /** Mutool function for PDF processing, or false to disable */
     mutool?: Mutool | false
     /** Pandoc function for office documents, or false to disable */

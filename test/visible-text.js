@@ -1,0 +1,236 @@
+'use strict'
+
+const { getBrowserContext, runServer, test } = require('./helpers')
+
+const getHTML = require('..')
+
+const MIN_VISIBLE_TEXT = 100
+
+const RENDERED_TEXT = 'Rendered by the app. '.repeat(10)
+
+const FALLBACK_TEXT = 'You need to enable JavaScript to run this app. '.repeat(10)
+
+const APP_SHELL = `<!DOCTYPE html>
+<html>
+<head>
+  <title>App</title>
+</head>
+<body>
+  <style>.app::before { content: "${FALLBACK_TEXT}" }</style>
+  <noscript>${FALLBACK_TEXT}</noscript>
+  <template><p>${FALLBACK_TEXT}</p></template>
+  <div id="root"></div>
+  <script>
+    document.getElementById('root').innerHTML = '<h1>App</h1><p>${RENDERED_TEXT}</p>'
+  </script>
+</body>
+</html>`
+
+const SERVER_RENDERED = `<!DOCTYPE html>
+<html>
+<head><title>Article</title></head>
+<body>
+  <h1>Article</h1>
+  <p>${'Written by the server. '.repeat(10)}</p>
+  <script>document.body.dataset.scripted = 'true'</script>
+</body>
+</html>`
+
+const serve = (t, body, { contentType = 'text/html', statusCode = 200 } = {}) =>
+  runServer(t, (_, res) => {
+    res.statusCode = statusCode
+    res.setHeader('content-type', contentType)
+    res.end(body)
+  })
+
+const countingBrowser = t => {
+  const browser = { loads: 0 }
+  browser.getBrowserless = () => {
+    browser.loads++
+    return getBrowserContext(t)
+  }
+  return browser
+}
+
+const fetchFirst = (url, browser, opts) =>
+  getHTML(String(url), {
+    prerender: 'auto',
+    getMode: () => 'fetch',
+    getBrowserless: browser.getBrowserless,
+    puppeteerOpts: { adblock: false },
+    ...opts
+  })
+
+test('a fetched page with less visible text than `minVisibleText` is loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.true(result.stats.lacksText)
+  t.true(result.html.includes('Rendered by the app.'))
+  t.is(browser.loads, 1)
+})
+
+test('without `minVisibleText` a fetched page with no visible text stays fetched', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser)
+
+  t.is(result.stats.mode, 'fetch')
+  t.false('lacksText' in result.stats)
+  t.true(result.html.includes('<div id="root"></div>'))
+  t.is(browser.loads, 0)
+})
+
+test('a fetched page with enough visible text opens no browser', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, SERVER_RENDERED), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.false(result.stats.lacksText)
+  t.true(result.html.includes('Written by the server.'))
+  t.is(browser.loads, 0)
+})
+
+test('a fetched page with exactly `minVisibleText` visible characters opens no browser', async t => {
+  const browser = countingBrowser(t)
+  const page = `<!DOCTYPE html><html><body><p>${'a'.repeat(MIN_VISIBLE_TEXT)}</p></body></html>`
+  const result = await fetchFirst(await serve(t, page), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.false(result.stats.lacksText)
+  t.is(browser.loads, 0)
+})
+
+test('a fetched page one character short of `minVisibleText` is loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const page = `<!DOCTYPE html><html><body><p>${'a'.repeat(MIN_VISIBLE_TEXT - 1)}</p></body></html>`
+  const result = await fetchFirst(await serve(t, page), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.true(result.stats.lacksText)
+  t.is(browser.loads, 1)
+})
+
+test('whitespace is not visible text', async t => {
+  const browser = countingBrowser(t)
+  const padded = APP_SHELL.replace(
+    '<div id="root"></div>',
+    `<div id="root">${' \n\t'.repeat(200)}</div>`
+  )
+  const result = await fetchFirst(await serve(t, padded), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'prerender')
+  t.is(browser.loads, 1)
+})
+
+test('`prerender: false` keeps a fetched page with no visible text', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, APP_SHELL), browser, {
+    prerender: false,
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.stats.lacksText)
+  t.is(browser.loads, 0)
+})
+
+test('a response that is not an HTML page is not loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const result = await fetchFirst(await serve(t, 'binary', { contentType: 'image/png' }), browser, {
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.false(result.stats.lacksText)
+  t.is(browser.loads, 0)
+})
+
+for (const statusCode of [404, 500]) {
+  test(`a fetched ${statusCode} with no visible text is not loaded with prerender`, async t => {
+    const browser = countingBrowser(t)
+    const result = await fetchFirst(await serve(t, APP_SHELL, { statusCode }), browser, {
+      minVisibleText: MIN_VISIBLE_TEXT,
+      gotOpts: { retry: { limit: 0 } }
+    })
+
+    t.is(result.stats.mode, 'fetch')
+    t.is(result.statusCode, statusCode)
+    t.false(result.stats.lacksText)
+    t.is(browser.loads, 0)
+  })
+}
+
+test('a page cut before its end is not loaded with prerender', async t => {
+  const browser = countingBrowser(t)
+  const url = await runServer(t, (_, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.flushHeaders()
+    res.write('<!DOCTYPE html><html><body><div id="root">', () => res.socket.destroy())
+  })
+  const result = await fetchFirst(url, browser, {
+    minVisibleText: MIN_VISIBLE_TEXT,
+    gotOpts: { retry: { limit: 0 } }
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.true(result.partial)
+  t.false(result.stats.lacksText)
+  t.is(browser.loads, 0)
+})
+
+test('a page whose prerender failed is not loaded a second time for its text', async t => {
+  let loads = 0
+  const failingBrowserless = () => {
+    loads++
+    return { evaluate: () => () => Promise.reject(new Error('the browser failed')) }
+  }
+  const result = await getHTML(String(await serve(t, APP_SHELL)), {
+    prerender: 'auto',
+    getMode: () => 'prerender',
+    getBrowserless: failingBrowserless,
+    puppeteerOpts: { adblock: false },
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.false(result.stats.lacksText)
+  t.is(loads, 1)
+})
+
+test('the fetched page is kept when the prerender for its text answers an error', async t => {
+  const url = await serve(t, APP_SHELL)
+  const blockedBrowserless = () => ({
+    evaluate: () => async () => ({
+      headers: { 'content-type': 'text/html' },
+      html: '<html><title>Access denied</title></html>',
+      mode: 'prerender',
+      url: String(url),
+      statusCode: 403,
+      redirects: []
+    })
+  })
+  const result = await getHTML(String(url), {
+    prerender: 'auto',
+    getMode: () => 'fetch',
+    getBrowserless: blockedBrowserless,
+    puppeteerOpts: { adblock: false },
+    minVisibleText: MIN_VISIBLE_TEXT
+  })
+
+  t.is(result.stats.mode, 'fetch')
+  t.is(result.statusCode, 200)
+  t.true(result.stats.lacksText)
+  t.true(result.html.includes('<div id="root"></div>'))
+  t.false(result.html.includes('Access denied'))
+})
