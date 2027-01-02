@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 3.4.1 (2027-01-02)
+
+
+### Bug Fixes
+
+* keep the fetched page unless the browser shows more text, within one timeout ([#372](https://github.com/microlinkhq/html-get/issues/372)) ([a7a67df](https://github.com/microlinkhq/html-get/commit/a7a67df991ecdb4161508ca911c2201ef41cf6c2))
+
 ## 3.4.0 (2027-01-02)
 
 
